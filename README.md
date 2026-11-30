@@ -90,7 +90,9 @@ Turso o'rnatilmasa lokal `DB_PATH` (SQLite) ishlatiladi - Render'da deploydan ke
 - Autentifikatsiya: Telegram `initData` imzosi (BOT_TOKEN bilan HMAC), rol bazadan olinadi.
 - Menyu bo'limlarga bo'lingan (O'quvchilar, Moliya, Guruh boshqaruvi, Hisobotlar, Xodimlar), `🏠 Asosiy menyu` tugmasi.
 - Guruhlar: o'qituvchi -> guruh -> o'quvchi -> kartochka (bitta xabar tahrirlanadi), sahifalash, davomat tarixi.
-- **Dars jadvali** (🗓): dars kunlari va vaqti; davomat olinmasa o'qituvchiga (20 daqiqadan keyin) va adminga (2 soatdan keyin) eslatma.
+- **Dars jadvali** (🗓): dars kunlari va vaqti; davomat olinmasa o'qituvchiga dars boshlangandan **10 daqiqa**dan keyin
+  eslatma, hali ham olinmasa har **3 daqiqada** qayta eslatiladi; **3 soat** o'tib ham olinmagan bo'lsa,
+  admin/direktorga qaysi o'qituvchi/guruh ekanini aniq ko'rsatib, sezilarli (🚨) ogohlantirish yuboriladi.
   Agar guruhga kun+vaqt belgilangan bo'lsa, **o'qituvchi** (yordamchisi ham) o'sha kunning bugungi davomatini faqat
   dars vaqtidan boshlab **3 soat ichida** kirita oladi - boshqa kunlarda yoki vaqt oralig'idan tashqarida esa yo'q.
   Admin/direktor bu cheklovdan mustasno (istalgan vaqtda, shu jumladan tuzatish uchun o'tgan kunlarni ham kirita oladi).

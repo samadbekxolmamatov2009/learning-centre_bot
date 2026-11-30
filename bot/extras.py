@@ -241,8 +241,16 @@ async def send_month_end_notice(bot: Bot, db):
     await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
 
 
+ATT_FIRST_REMINDER_MIN = 10   # dars boshlangandan necha daqiqa o'tib birinchi eslatma
+ATT_REPEAT_EVERY_MIN = 3      # keyin har necha daqiqada qayta eslatiladi
+ATT_FINAL_WINDOW_MIN = 180    # shu daqiqadan keyin ham olinmasa - direktorga sezilarli xabar
+
+
 async def check_attendance_reminders(bot: Bot, db):
-    """Dars vaqtidan 20 daqiqa o'tib davomat olinmagan bo'lsa o'qituvchiga, 2 soatdan keyin adminga xabar."""
+    """Dars boshlangandan ATT_FIRST_REMINDER_MIN daqiqa o'tib davomat olinmagan bo'lsa o'qituvchiga
+    eslatma, keyin ham olinmasa har ATT_REPEAT_EVERY_MIN daqiqada qayta eslatiladi. ATT_FINAL_WINDOW_MIN
+    (dars vaqtidan 3 soat) o'tgandan keyin ham baribir olinmagan bo'lsa, admin/direktorga sezilarli
+    ogohlantirish yuboriladi - qaysi o'qituvchi davomat olmaganini aniq ko'rsatib."""
     now = D.now_local()
     today = now.date().isoformat()
     for g in await db.fetchall("SELECT g.id, g.name, g.teacher_id, g.lesson_days, g.lesson_time, u.full_name tname "
@@ -255,29 +263,36 @@ async def check_attendance_reminders(bot: Bot, db):
         except ValueError:
             continue
         late = (now - now.replace(hour=hh, minute=mm, second=0, microsecond=0)).total_seconds() / 60
-        if late < 20 or late > 8 * 60:
+        if late < ATT_FIRST_REMINDER_MIN:
             continue
         if await db.fetchone("SELECT 1 FROM attendance WHERE group_id=? AND day=? LIMIT 1", (g["id"], today)):
             continue
-        k1, k2 = f"attrem-{g['id']}-{today}", f"attadm-{g['id']}-{today}"
-        if not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (k1,)):
-            await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (k1,))
-            kb_ = (webapp_markup("📝 Davomatni ochish") if WEBAPP_URL else
-                   InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
-                       text="📝 Davomat olish", callback_data=f"ag:{g['id']}")]]))
-            try:
-                await bot.send_message(g["teacher_id"], f"⏰ {g['name']} guruhi ({g['lesson_time']}) davomati hali "
-                                       "olinmadi. Iltimos, belgilab yuboring.", reply_markup=kb_)
-            except Exception:
-                log.warning("Eslatma yuborilmadi: %s", g["teacher_id"])
-        if late >= 120 and not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (k2,)):
-            await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (k2,))
-            for u in await db.fetchall("SELECT tg_id FROM users WHERE role IN ('admin','director')"):
+        if late <= ATT_FINAL_WINDOW_MIN:
+            bucket = int((late - ATT_FIRST_REMINDER_MIN) // ATT_REPEAT_EVERY_MIN)
+            k1 = f"attrem-{g['id']}-{today}-{bucket}"
+            if not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (k1,)):
+                await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (k1,))
+                kb_ = (webapp_markup("📝 Davomatni ochish") if WEBAPP_URL else
+                       InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
+                           text="📝 Davomat olish", callback_data=f"ag:{g['id']}")]]))
                 try:
-                    await bot.send_message(u["tg_id"], f"⚠️ {g['name']} ({g['tname']}) guruhi davomati olinmadi "
-                                           f"(dars {g['lesson_time']} da edi).")
+                    await bot.send_message(g["teacher_id"], f"⏰ {g['name']} guruhi ({g['lesson_time']}) davomati hali "
+                                           "olinmadi. Iltimos, belgilab yuboring.", reply_markup=kb_)
                 except Exception:
-                    pass
+                    log.warning("Eslatma yuborilmadi: %s", g["teacher_id"])
+        else:
+            k2 = f"attfinal-{g['id']}-{today}"
+            if not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (k2,)):
+                await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (k2,))
+                tname = g["tname"] or "Noma'lum o'qituvchi"
+                text = (f"🚨🚨🚨 DIQQAT: {tname} — {g['name']} guruhi davomatini OLMADI!\n"
+                       f"Dars vaqti: {g['lesson_time']}, shu kun ({today}) uchun 3 soatdan ko'p o'tdi, "
+                       f"davomat hali ham kiritilmagan.")
+                for u in await db.fetchall("SELECT tg_id FROM users WHERE role IN ('admin','director')"):
+                    try:
+                        await bot.send_message(u["tg_id"], text)
+                    except Exception:
+                        pass
 
 
 async def check_stale_leads(bot: Bot, db):
@@ -338,7 +353,7 @@ async def scheduler(bot: Bot, db):
                 await job(bot, db)
             except Exception:
                 log.exception("Rejali ishda xato: %s", job.__name__)
-        await asyncio.sleep(300)
+        await asyncio.sleep(60)  # davomat eslatmasi 3 daqiqada qaytarilishi uchun ingichka tekshiruv kerak
 
 
 # ---------------- Qidirish (ism / familiya / telefon) ----------------
