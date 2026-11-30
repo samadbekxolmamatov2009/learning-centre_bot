@@ -339,13 +339,15 @@ function viewAtt() {
       <span class="sub">${fmtDay(a.day)}.${a.day.slice(0,4)}</span>${notifBell()}</div>
     <div class="strip">${chips}</div>
     ${a.has_record ? '<div class="notice">Bu kun uchun davomat olingan. O\'zgartirib qayta yuborishingiz mumkin.</div>' : ''}
+    ${a.can_submit === false ? `<div class="notice">⏰ Davomat faqat dars kunida, dars vaqtidan (${esc(a.lesson_time || '')})
+      keyingi 3 soat ichida kiritiladi. Hozir bu vaqt oralig'ida emassiz.</div>` : ''}
     <div class="counts"><div class="cnt ok"><b>${c.present}</b>Keldi</div><div class="cnt no"><b>${c.absent}</b>Yo'q</div>
       <div class="cnt late"><b>${c.late}</b>Kech</div><div class="cnt exc"><b>${c.excused}</b>Sababli</div></div>
     <div class="tools"><input id="q" placeholder="Qidirish..." value="${esc(S.q)}" autocomplete="off">
       <button data-act="all">Hammasi ✅</button><button data-act="all-absent" style="background:var(--no-bg);color:var(--no)">Hammasi ❌</button></div>
     <div class="list">${list.map(rowHtml).join('') || '<div class="empty">Topilmadi</div>'}</div>
     <div class="bar withtabs"><div class="info">Jami ${a.students.length} · Kelmagan: <b>${abs}</b><br>Bosing: ✅ → ❌ → 🕒 → 📝</div>
-      <button class="primary" data-act="submit" ${S.busy || !a.students.length ? 'disabled' : ''}>${S.busy ? 'Yuborilmoqda…' : 'Yuborish'}</button></div>`;
+      <button class="primary" data-act="submit" ${S.busy || !a.students.length || a.can_submit === false ? 'disabled' : ''}>${S.busy ? 'Yuborilmoqda…' : 'Yuborish'}</button></div>`;
 }
 function viewDone() {
   const r = S.att.done, c = r.counts;

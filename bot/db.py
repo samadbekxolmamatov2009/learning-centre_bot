@@ -351,6 +351,23 @@ def current_month() -> str:
     return today_local().strftime("%Y-%m")
 
 
+def lesson_window_ok(lesson_days, lesson_time, day) -> bool:
+    """Guruhda dars jadvali (kun+vaqt) belgilangan bo'lsa, davomat faqat o'sha dars kunida,
+    dars vaqtidan boshlab 3 soat ichida kiritilishi mumkin. Jadval belgilanmagan bo'lsa
+    (kun yoki vaqt bo'sh) cheklovsiz - har doim True."""
+    if not lesson_days or not lesson_time:
+        return True
+    if str(day.isoweekday()) not in lesson_days.split(","):
+        return False
+    try:
+        h, mi = (int(x) for x in lesson_time.split(":"))
+    except Exception:
+        return True
+    tz = timezone(timedelta(hours=TZ_OFFSET))
+    start = datetime(day.year, day.month, day.day, h, mi, tzinfo=tz)
+    return start <= now_local() <= start + timedelta(hours=3)
+
+
 GRADE_SUGGESTED_PAY = {
     "11": 600000, "10": 550000, "9": 500000, "8": 450000,
     "7": 450000, "6": 400000, "5": 400000,
