@@ -232,7 +232,6 @@ async def api_dashboard(request):
         except Exception:
             return bad("Filial noto'g'ri")
     today = D.today_local()
-    cur = D.current_month()
     months, y, m = [], today.year, today.month
     for _ in range(6):
         months.append(f"{y}-{m:02d}")
@@ -240,6 +239,9 @@ async def api_dashboard(request):
         if m == 0:
             y, m = y - 1, 12
     months.reverse()
+    cur = request.query.get("month") or D.current_month()
+    if cur not in months:
+        return bad("Oy noto'g'ri")
     ph = ",".join("?" * len(months))
     bcond = " AND g.branch_id=?" if branch_id else ""
     bargs = (branch_id,) if branch_id else ()
