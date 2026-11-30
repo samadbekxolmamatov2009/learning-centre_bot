@@ -194,6 +194,11 @@ qarzini yopadi, joriy oy esa (agar hali to'lanmagan bo'lsa) qarzdor bo'lib qolav
 aralashib ketmaydi. O'quvchi bir necha oy ketma-ket to'lamagan bo'lsa, "❌ qarzdor" belgisi yonida
 necha oydan beri qarzdorligi ham ko'rinadi (masalan "❌ qarzdor (3 oy)").
 
+**Muhim:** necha oylik qarzdorlik hech qachon bot ishga tushgan oydan (hozircha **2026-11** qilib
+qo'yilgan, `bot/db.py`dagi `DEBT_FLOOR_MONTH_DEFAULT`) oldinga hisoblanmaydi - undan oldin tizim
+ishlatilmagani uchun, "ma'lumot yo'qligi" qarzdorlik sifatida ko'rsatilmaydi. Kerak bo'lsa, bu sanani
+`settings` jadvalidagi `qarzdorlik_boshlanish_oyi` kaliti orqali o'zgartirish mumkin.
+
 ## Qarzdorlarga to'lov eslatmasi (faqat direktor)
 Panel sahifasida (yuqorida) **"📢"** tugmasi — shu oydagi **barcha** qarzdor o'quvchilarning ulangan ota-onalariga
 avtomatik Telegram xabari yuboradi ("Hurmatli ota-ona! [O'quvchi] uchun [oy] oyi kurs to'lovini hali amalga
