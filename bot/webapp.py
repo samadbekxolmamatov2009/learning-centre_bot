@@ -177,13 +177,16 @@ async def api_attendance_get(request):
         day = date.fromisoformat(request.query.get("day") or today.isoformat())
     except ValueError:
         return bad("Sana noto'g'ri")
-    g = await db.fetchone("SELECT id, name FROM groups WHERE id=?", (gid,))
+    g = await db.fetchone("SELECT id, name, lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
     studs = [s for s in await D.group_students(db, gid) if not s["frozen"]]
     days, hist = await A.history(db, gid, before=day.isoformat(), n=20)
     existing = await A.day_statuses(db, gid, day.isoformat())
     recent = await A.lesson_days(db, gid, 8)
+    can_submit = (role != "teacher" or day != today or
+                 D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day))
     return web.json_response({
         "group": {"id": g["id"], "name": g["name"]}, "day": day.isoformat(), "today": today.isoformat(),
+        "can_submit": can_submit, "lesson_time": g["lesson_time"] or None,
         "has_record": bool(existing), "hist_days": days, "recent_days": recent,
         "students": [{"id": s["id"], "name": f"{s['last_name']} {s['first_name']}", "grade": s["grade"],
                       "phone": s["phone"], "status": existing.get(s["id"], "present"),
@@ -207,6 +210,10 @@ async def api_attendance_post(request):
         return bad("Kelajak sanasiga davomat olib bo'lmaydi")
     if role == "teacher" and day < today - timedelta(days=30):
         return bad("30 kundan eski davomatni faqat admin o'zgartira oladi")
+    if role == "teacher" and day == today:
+        g = await db.fetchone("SELECT lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
+        if g and not D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day):
+            return bad("Davomat faqat dars kunida, dars vaqtidan keyingi 3 soat ichida kiritiladi")
     if any(v not in A.STATUSES for v in statuses.values()):
         return bad("Holat noto'g'ri")
     res = await A.save_attendance(db, request.app.get("bot"), uid, gid, day, statuses)

@@ -1096,7 +1096,13 @@ async def att_done(c: CallbackQuery, db, state: FSMContext, bot: Bot):
     d = await state.get_data()
     if "att_group" not in d:
         return await c.answer("Davomatni qaytadan boshlang", show_alert=True)
-    res = await A.save_attendance(db, bot, c.from_user.id, d["att_group"], date.fromisoformat(d["day"]),
+    day = date.fromisoformat(d["day"])
+    if day == D.today_local():
+        g = await D.fetchone(db, "SELECT lesson_days, lesson_time FROM groups WHERE id=?", (d["att_group"],))
+        if g and not D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day):
+            return await c.answer("Davomat faqat dars kunida, dars vaqtidan keyingi 3 soat ichida kiritiladi",
+                                  show_alert=True)
+    res = await A.save_attendance(db, bot, c.from_user.id, d["att_group"], day,
                                   {int(k): v for k, v in d["st"].items()})
     await state.clear()
     await c.message.edit_reply_markup(reply_markup=None)

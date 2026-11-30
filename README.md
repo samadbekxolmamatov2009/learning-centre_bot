@@ -91,6 +91,11 @@ Turso o'rnatilmasa lokal `DB_PATH` (SQLite) ishlatiladi - Render'da deploydan ke
 - Menyu bo'limlarga bo'lingan (O'quvchilar, Moliya, Guruh boshqaruvi, Hisobotlar, Xodimlar), `🏠 Asosiy menyu` tugmasi.
 - Guruhlar: o'qituvchi -> guruh -> o'quvchi -> kartochka (bitta xabar tahrirlanadi), sahifalash, davomat tarixi.
 - **Dars jadvali** (🗓): dars kunlari va vaqti; davomat olinmasa o'qituvchiga (20 daqiqadan keyin) va adminga (2 soatdan keyin) eslatma.
+  Agar guruhga kun+vaqt belgilangan bo'lsa, **o'qituvchi** (yordamchisi ham) o'sha kunning bugungi davomatini faqat
+  dars vaqtidan boshlab **3 soat ichida** kirita oladi - boshqa kunlarda yoki vaqt oralig'idan tashqarida esa yo'q.
+  Admin/direktor bu cheklovdan mustasno (istalgan vaqtda, shu jumladan tuzatish uchun o'tgan kunlarni ham kirita oladi).
+  Bir kun uchun davomat bir necha marta yuborilsa ham xavfsiz - yozuv ustma-ust yangilanadi, reyestr to'lovi
+  hech qachon ikki marta hisoblanib ketmaydi.
 - Vaqt Toshkent bo'yicha (`TZ_OFFSET=5`).
 
 ## Guruhsiz qolgan o'quvchilarni tozalash (faqat direktor)
