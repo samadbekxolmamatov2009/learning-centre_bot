@@ -157,7 +157,7 @@ const ST = {
 };
 const CYCLE = ['present','absent','late','excused'];
 const WD = ['Ya','Du','Se','Ch','Pa','Ju','Sh'];
-const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, q:'', open:new Set(), busy:false,
+const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, dashMonth:null, q:'', open:new Set(), busy:false,
   stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], searching:false, searchResults:null, q:'', debtOnly:false,
        group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, payMonth:'', moveOpen:false, moveTo:'',
        payHistOpen:false, payHistory:null, parentOpen:false, parentLink:null, parentLoading:false, parentCopied:false,
@@ -359,13 +359,17 @@ function viewDone() {
 }
 
 /* ---------- panel (admin / direktor) ---------- */
-async function loadDash(branchId) {
+async function loadDash(branchId, month) {
   if (branchId !== undefined) S.dashBranch = branchId;
+  if (month !== undefined) S.dashMonth = month;
   $app.innerHTML = '<div class="spin"></div>';
   try {
     if (!S.dashBranches) { const b = await api('/api/branches'); S.dashBranches = b.branches; }
-    const q = S.dashBranch ? `?branch=${S.dashBranch}` : '';
-    S.dash = await api('/api/dashboard' + q); S.view = 'dash'; S.tab = 'dash'; render();
+    const params = [];
+    if (S.dashBranch) params.push(`branch=${S.dashBranch}`);
+    if (S.dashMonth) params.push(`month=${S.dashMonth}`);
+    S.dash = await api('/api/dashboard' + (params.length ? '?' + params.join('&') : ''));
+    S.view = 'dash'; S.tab = 'dash'; render();
   } catch (e) { fail(e); }
 }
 function barChart(months) {
@@ -401,7 +405,10 @@ function pctBar(label, pct, color, text) {
   return `<div class="mini"><span class="lab">${label}</span><div class="tr"><div class="fi" style="width:${Math.min(100, pct || 0)}%;background:${color}"></div></div><span class="val">${text}</span></div>`;
 }
 function viewDash() {
-  const d = S.dash, m = d.months, cur = m[m.length - 1], prev = m[m.length - 2] || {income:0, registry:0};
+  const d = S.dash, m = d.months;
+  const idx = m.findIndex(x => x.month === d.month);
+  const cur = idx >= 0 ? m[idx] : m[m.length - 1];
+  const prev = (idx > 0 ? m[idx - 1] : null) || {income: 0, registry: 0};
   const diff = cur.income - prev.income;
   const dp = d.students ? Math.round(d.debtors * 100 / d.students) : 0;
   const groups = [...d.groups].sort((a, b) => b.debtors - a.debtors);
@@ -409,7 +416,8 @@ function viewDash() {
       ${d.role === 'director' ? `<button class="iconbtn" data-act="debtors-notify-all" title="Qarzdorlarga xabar" ${S.busy ? 'disabled' : ''}>📢</button>
       <button class="iconbtn" data-act="rank-open" title="O'qituvchilar reytingi">🏆</button>` : ''}
       <button class="iconbtn" data-act="export-open" title="Excel yuklab olish">📥</button></span></div>
-    <div class="sub" style="margin-top:-6px">${d.month}</div>
+    <div class="strip" style="margin-top:-2px">${m.map(x => `<button class="dchip ${x.month === d.month ? 'on' : ''}"
+      data-act="dash-month" data-month="${x.month}">${x.month}</button>`).join('')}</div>
     ${S.dashBranches && S.dashBranches.length ? `<div class="strip">
       <button class="dchip ${!S.dashBranch ? 'on' : ''}" data-act="dash-branch" data-id="">🏢 Barchasi</button>
       ${S.dashBranches.map(b => `<button class="dchip ${String(S.dashBranch) === String(b.id) ? 'on' : ''}"
@@ -2117,6 +2125,7 @@ document.addEventListener('click', e => {
   else if (act === 'stu-word') downloadGroupRoster();
   else if (act === 'export-open') { S.xport = {busy:false, error:'', month: monthsBack(6)[0]}; S.view = 'xport'; render(); }
   else if (act === 'dash-branch') loadDash(t.dataset.id ? Number(t.dataset.id) : null);
+  else if (act === 'dash-month') loadDash(undefined, t.dataset.month);
   else if (act === 'debtors-notify-all') notifyDebtors(null);
   else if (act === 'debtors-notify-group') notifyDebtors(Number(t.dataset.id));
   else if (act === 'rank-open') loadRanking();
