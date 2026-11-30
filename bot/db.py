@@ -427,10 +427,19 @@ async def group_students(db, group_id, month=None):
     """, (month, group_id))
 
 
-def _consecutive_unpaid(paid_months_set, month):
+# Bot shu oydan ishga tushgan - undan oldingi oylar uchun hech qachon qarzdorlik
+# hisoblanmaydi (chunki o'sha paytda tizim ishlatilmagan, ma'lumot yo'qligi qarzdorlik
+# emas). "qarzdorlik_boshlanish_oyi" sozlamasi orqali direktor buni o'zgartirishi mumkin.
+DEBT_FLOOR_MONTH_DEFAULT = "2026-11"
+
+
+def _consecutive_unpaid(paid_months_set, month, floor_month=DEBT_FLOOR_MONTH_DEFAULT):
     y, m, count = *(int(x) for x in month.split("-")), 0
     for _ in range(12):
-        if f"{y}-{m:02d}" in paid_months_set:
+        mo = f"{y}-{m:02d}"
+        if mo < floor_month:
+            break
+        if mo in paid_months_set:
             break
         count += 1
         m -= 1
@@ -443,8 +452,10 @@ async def group_debt_months(db, group_id, month=None):
     """Guruhdagi har bir qarzdor o'quvchi uchun, joriy oydan orqaga qarab ketma-ket
     necha oydan beri to'lov kiritilmaganini hisoblaydi (masalan 2 - demak shu oy va
     undan oldingi oy ham to'lanmagan). Faqat kamida 1 oy qarzi bo'lganlar qaytariladi
-    (reyestr/muzlatilganlar hisobga kirmaydi). {student_id: oylar_soni}."""
+    (reyestr/muzlatilganlar hisobga kirmaydi, "qarzdorlik_boshlanish_oyi"dan oldingi
+    oylar ham hisobga kirmaydi). {student_id: oylar_soni}."""
     month = month or current_month()
+    floor_month = await get_setting(db, "qarzdorlik_boshlanish_oyi", DEBT_FLOOR_MONTH_DEFAULT)
     studs = await fetchall(db, "SELECT id FROM students WHERE group_id=? AND hidden=0 "
                               "AND is_registry=0 AND frozen=0", (group_id,))
     ids = [s["id"] for s in studs]
@@ -458,7 +469,7 @@ async def group_debt_months(db, group_id, month=None):
         paid_months.setdefault(r["student_id"], set()).add(r["month"])
     result = {}
     for sid in ids:
-        count = _consecutive_unpaid(paid_months.get(sid, set()), month)
+        count = _consecutive_unpaid(paid_months.get(sid, set()), month, floor_month)
         if count >= 1:
             result[sid] = count
     return result
@@ -467,8 +478,9 @@ async def group_debt_months(db, group_id, month=None):
 async def student_debt_months(db, student_id, month=None):
     """Bitta o'quvchi uchun group_debt_months bilan bir xil hisob-kitob (yagona so'rov)."""
     month = month or current_month()
+    floor_month = await get_setting(db, "qarzdorlik_boshlanish_oyi", DEBT_FLOOR_MONTH_DEFAULT)
     rows = await fetchall(db, "SELECT DISTINCT month FROM payments WHERE student_id=?", (student_id,))
-    return _consecutive_unpaid({r["month"] for r in rows}, month)
+    return _consecutive_unpaid({r["month"] for r in rows}, month, floor_month)
 
 
 async def archive_or_delete_student(db, sid):
