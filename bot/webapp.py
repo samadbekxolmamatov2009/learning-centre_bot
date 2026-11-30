@@ -293,13 +293,14 @@ async def api_dashboard(request):
 STUDENT_FIELDS = ("last", "first", "grade", "phone")
 
 
-def student_out(s, gname=None, paid=None):
+def student_out(s, gname=None, paid=None, debt_months=0):
     if paid is None:
         paid = bool(s["is_registry"]) or bool(s.get("frozen")) or bool(s.get("paid"))
     return {"id": s["id"], "last": s["last_name"], "first": s["first_name"], "grade": s["grade"],
             "phone": s["phone"], "is_registry": bool(s["is_registry"]), "group": s["group_id"],
             "group_name": gname or s.get("gname"), "hidden": bool(s["hidden"]), "frozen": bool(s["frozen"]),
-            "joined_at": s["joined_at"], "paid": paid, "parent_linked": bool(s.get("parent_count", 0))}
+            "joined_at": s["joined_at"], "paid": paid, "debt_months": debt_months,
+            "parent_linked": bool(s.get("parent_count", 0))}
 
 
 PARENT_COUNT_SQL = "(SELECT COUNT(*) FROM parent_links pl WHERE pl.student_id = s.id) AS parent_count"
@@ -492,7 +493,9 @@ async def api_students_get(request):
             return bad("Bu sizning guruhingiz emas", 403)
         studs = await D.group_students(db, gid)
         g = await db.fetchone("SELECT name FROM groups WHERE id=?", (gid,))
-        return web.json_response({"students": [student_out(s, g["name"], bool(s["paid"])) for s in studs]})
+        debt_months = await D.group_debt_months(db, gid)
+        return web.json_response({"students": [student_out(s, g["name"], bool(s["paid"]), debt_months.get(s["id"], 0))
+                                               for s in studs]})
     if not q or len(q) < 2:
         return bad("Qidiruv uchun kamida 2 ta belgi kerak")
     sql = (f"SELECT s.*, g.name AS gname, {PARENT_COUNT_SQL} FROM students s "
@@ -638,7 +641,12 @@ async def api_payment_post(request):
     s = await _student_access(db, uid, role, sid)
     if not s:
         return bad("Topilmadi yoki ruxsat yo'q", 404)
-    mo = D.current_month()
+    mo = clean_text(body.get("month"), 7) or D.current_month()
+    try:
+        date.fromisoformat(mo + "-01")
+        assert len(mo) == 7 and mo <= D.current_month()
+    except Exception:
+        return bad("Oy noto'g'ri")
     await db.execute("INSERT INTO payments(student_id,group_id,amount,month) VALUES(?,?,?,?)",
                      (sid, s["group_id"], amount, mo))
     return web.json_response({"ok": True})

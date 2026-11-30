@@ -185,6 +185,15 @@ xil funksiya).
   shuningdek eng ko'p takrorlanadigan "voz kechish" sabablarini ko'rsatadi - qaysi reklama kanali samaraliroq
   ekanini va narx/shartlar bo'yicha qaysi e'tirozlar ko'p uchrashini bilish uchun.
 
+## To'lov kiritishda oy tanlash va necha oylik qarzdorlik
+Ko'pchilik oila oyligi keyingi oyda tushgani uchun, o'tgan oy to'lovini keyingi oyda to'laydi (masalan
+dekabrda noyabr oyi uchun to'laydi). Shu sababli to'lov kiritishda (admin/direktor, Mini App'da ham,
+chatda ham) endi **qaysi oy uchun** ekanini tanlash mumkin - joriy oy avtomatik tanlangan bo'ladi, lekin
+o'tgan oylardan birini ham tanlash mumkin. Shunda o'tgan oy uchun kiritilgan to'lov **aynan o'sha oyning**
+qarzini yopadi, joriy oy esa (agar hali to'lanmagan bo'lsa) qarzdor bo'lib qolaveradi - ikkalasi
+aralashib ketmaydi. O'quvchi bir necha oy ketma-ket to'lamagan bo'lsa, "❌ qarzdor" belgisi yonida
+necha oydan beri qarzdorligi ham ko'rinadi (masalan "❌ qarzdor (3 oy)").
+
 ## Qarzdorlarga to'lov eslatmasi (faqat direktor)
 Panel sahifasida (yuqorida) **"📢"** tugmasi — shu oydagi **barcha** qarzdor o'quvchilarning ulangan ota-onalariga
 avtomatik Telegram xabari yuboradi ("Hurmatli ota-ona! [O'quvchi] uchun [oy] oyi kurs to'lovini hali amalga
