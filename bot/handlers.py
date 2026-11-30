@@ -784,6 +784,7 @@ async def s_group(c: CallbackQuery, db, state: FSMContext):
 # ---------------- Admin/Director: to'lov ----------------
 class Pay(StatesGroup):
     amount = State()
+    month = State()
 
 
 @router.message(F.text == "💵 To'lov kiritish", STAFF)
@@ -819,8 +820,8 @@ async def p_student(c: CallbackQuery, db, state: FSMContext):
 
 
 @router.callback_query(F.data.startswith("pc:"), Pay.amount, STAFF)
-async def p_confirm_suggested(c: CallbackQuery, db, state: FSMContext, bot: Bot):
-    await _save_payment(c.message, db, state, bot, int(c.data[3:]), c.from_user.id)
+async def p_confirm_suggested(c: CallbackQuery, state: FSMContext):
+    await _ask_pay_month(c.message, state, int(c.data[3:]))
     await c.answer()
 
 
@@ -831,19 +832,33 @@ async def p_free_amount(c: CallbackQuery):
 
 
 @router.message(Pay.amount)
-async def p_amount(m: Message, db, state: FSMContext, bot: Bot):
+async def p_amount(m: Message, state: FSMContext):
     try:
         amt = int(m.text.replace(" ", ""))
         assert amt > 0
     except Exception:
         return await m.answer("Musbat butun son kiriting.")
-    await _save_payment(m, db, state, bot, amt, m.from_user.id)
+    await _ask_pay_month(m, state, amt)
 
 
-async def _save_payment(msg_obj, db, state: FSMContext, bot: Bot, amt: int, from_user_id: int):
+async def _ask_pay_month(msg_obj, state: FSMContext, amt: int):
+    await state.update_data(amount=amt)
+    await state.set_state(Pay.month)
+    await msg_obj.answer("Qaysi oy uchun to'lov? (o'tgan oy uchun qarzini yopsa - o'sha oyni tanlang)",
+                         reply_markup=months_markup("pm"))
+
+
+@router.callback_query(F.data.startswith("pm:"), Pay.month, STAFF)
+async def p_month(c: CallbackQuery, db, state: FSMContext, bot: Bot):
+    d = await state.get_data()
+    await _save_payment(c.message, db, state, bot, d["amount"], c.from_user.id, c.data[3:])
+    await c.answer()
+
+
+async def _save_payment(msg_obj, db, state: FSMContext, bot: Bot, amt: int, from_user_id: int, mo: str = None):
     sid = (await state.get_data())["student_id"]
     s = await D.fetchone(db, "SELECT * FROM students WHERE id=?", (sid,))
-    mo = D.current_month()
+    mo = mo or D.current_month()
     await db.execute("INSERT INTO payments(student_id,group_id,amount,month) VALUES(?,?,?,?)",
                      (sid, s["group_id"], amt, mo))
     await state.clear()
@@ -851,8 +866,9 @@ async def _save_payment(msg_obj, db, state: FSMContext, bot: Bot, amt: int, from
                            (sid, mo))
     kb_ = (InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
         text="🧾 Chek olish", callback_data=f"recv:{row['id']}")]]) if row else None)
-    await msg_obj.answer(f"✅ {s['last_name']} {s['first_name']}: {money(amt)} qabul qilindi. "
-                         f"Bu oy uchun qarzdor emas.", reply_markup=kb_)
+    mo_note = f" ({mo} oyi uchun)" if mo != D.current_month() else " Bu oy uchun qarzdor emas."
+    await msg_obj.answer(f"✅ {s['last_name']} {s['first_name']}: {money(amt)} qabul qilindi.{mo_note}",
+                         reply_markup=kb_)
 
 
 @router.callback_query(F.data.startswith("recv:"), STAFF)

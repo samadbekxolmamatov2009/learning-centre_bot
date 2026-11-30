@@ -427,6 +427,50 @@ async def group_students(db, group_id, month=None):
     """, (month, group_id))
 
 
+def _consecutive_unpaid(paid_months_set, month):
+    y, m, count = *(int(x) for x in month.split("-")), 0
+    for _ in range(12):
+        if f"{y}-{m:02d}" in paid_months_set:
+            break
+        count += 1
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    return count
+
+
+async def group_debt_months(db, group_id, month=None):
+    """Guruhdagi har bir qarzdor o'quvchi uchun, joriy oydan orqaga qarab ketma-ket
+    necha oydan beri to'lov kiritilmaganini hisoblaydi (masalan 2 - demak shu oy va
+    undan oldingi oy ham to'lanmagan). Faqat kamida 1 oy qarzi bo'lganlar qaytariladi
+    (reyestr/muzlatilganlar hisobga kirmaydi). {student_id: oylar_soni}."""
+    month = month or current_month()
+    studs = await fetchall(db, "SELECT id FROM students WHERE group_id=? AND hidden=0 "
+                              "AND is_registry=0 AND frozen=0", (group_id,))
+    ids = [s["id"] for s in studs]
+    if not ids:
+        return {}
+    ph = ",".join("?" * len(ids))
+    rows = await fetchall(db, f"SELECT DISTINCT student_id, month FROM payments "
+                              f"WHERE student_id IN ({ph})", tuple(ids))
+    paid_months = {}
+    for r in rows:
+        paid_months.setdefault(r["student_id"], set()).add(r["month"])
+    result = {}
+    for sid in ids:
+        count = _consecutive_unpaid(paid_months.get(sid, set()), month)
+        if count >= 1:
+            result[sid] = count
+    return result
+
+
+async def student_debt_months(db, student_id, month=None):
+    """Bitta o'quvchi uchun group_debt_months bilan bir xil hisob-kitob (yagona so'rov)."""
+    month = month or current_month()
+    rows = await fetchall(db, "SELECT DISTINCT month FROM payments WHERE student_id=?", (student_id,))
+    return _consecutive_unpaid({r["month"] for r in rows}, month)
+
+
 async def archive_or_delete_student(db, sid):
     """O'quvchini o'chiradi - lekin agar unda sertifikat yoki 189 ball belgisi bo'lsa,
     butunlay o'chirilmaydi, balki yashirin/arxivlangan holatda saqlanadi

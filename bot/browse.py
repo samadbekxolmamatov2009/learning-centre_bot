@@ -113,6 +113,7 @@ async def group_view(db, uid, gid, page):
     g = await db.fetchone("SELECT g.*, u.full_name AS tname FROM groups g "
                           "LEFT JOIN users u ON u.tg_id=g.teacher_id WHERE g.id=?", (gid,))
     studs = await D.group_students(db, gid)
+    debt_months = await D.group_debt_months(db, gid)
     reg = sum(1 for s in studs if s["is_registry"])
     frozen = sum(1 for s in studs if s["frozen"] and not s["is_registry"])
     paid = sum(1 for s in studs if s["paid"]) - reg - frozen
@@ -132,7 +133,9 @@ async def group_view(db, uid, gid, page):
     page = max(0, min(page, pages - 1))
     b = InlineKeyboardBuilder()
     for s in studs[page * PAGE:(page + 1) * PAGE]:
-        mark = "❄️" if s["frozen"] else ("🏛" if s["is_registry"] else ("✅" if s["paid"] else "❌"))
+        dm = debt_months.get(s["id"], 0)
+        mark = "❄️" if s["frozen"] else ("🏛" if s["is_registry"] else
+               (f"❌{dm}" if (not s["paid"] and dm > 1) else ("✅" if s["paid"] else "❌")))
         b.button(text=f"{mark} {s['last_name']} {s['first_name']}  {A.marks(days, hist.get(s['id']))}".strip(),
                  callback_data=f"gl:s:{s['id']}:{page}")
     b.adjust(1)
@@ -167,8 +170,18 @@ async def gl_text(c: CallbackQuery, db):
         return await c.answer("Bu sizning guruhingiz emas", show_alert=True)
     g = await db.fetchone("SELECT name FROM groups WHERE id=?", (gid,))
     studs = await D.group_students(db, gid)
-    lines = [f"{i}. {'❄️' if s['frozen'] else ('🏛' if s['is_registry'] else ('✅' if s['paid'] else '❌'))} "
-             f"{s['last_name']} {s['first_name']} ({s['grade']}-sinf){with_phone(s)}" for i, s in enumerate(studs, 1)]
+    debt_months = await D.group_debt_months(db, gid)
+    def _mark(s):
+        if s["frozen"]:
+            return "❄️"
+        if s["is_registry"]:
+            return "🏛"
+        if not s["paid"]:
+            dm = debt_months.get(s["id"], 0)
+            return f"❌{dm}" if dm > 1 else "❌"
+        return "✅"
+    lines = [f"{i}. {_mark(s)} {s['last_name']} {s['first_name']} ({s['grade']}-sinf){with_phone(s)}"
+             for i, s in enumerate(studs, 1)]
     text = f"📚 {g['name']} — {len(studs)} ta o'quvchi\n\n" + "\n".join(lines or ["Guruhda o'quvchi yo'q."])
     for i in range(0, len(text), 4000):
         await c.message.answer(text[i:i + 4000])
@@ -193,7 +206,8 @@ async def student_card(db, uid, sid, page):
     elif paid["n"]:
         pay = f"✅ to'lagan — {money(paid['t'])}"
     else:
-        pay = "❌ qarzdor"
+        dm = await D.student_debt_months(db, sid)
+        pay = f"❌ qarzdor ({dm} oydan beri)" if dm > 1 else "❌ qarzdor"
     days, hist = await A.history(db, gid, n=10)
     mine = hist.get(sid, {})
     last3 = "  ".join(f"{A.fmt_day(d)} {A.STATUSES[mine[d]][0]}" if d in mine else f"{A.fmt_day(d)} ▫️"

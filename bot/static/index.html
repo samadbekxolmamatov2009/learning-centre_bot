@@ -159,7 +159,7 @@ const CYCLE = ['present','absent','late','excused'];
 const WD = ['Ya','Du','Se','Ch','Pa','Ju','Sh'];
 const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, q:'', open:new Set(), busy:false,
   stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], searching:false, searchResults:null, q:'', debtOnly:false,
-       group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, moveOpen:false, moveTo:'',
+       group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, payMonth:'', moveOpen:false, moveTo:'',
        payHistOpen:false, payHistory:null, parentOpen:false, parentLink:null, parentLoading:false, parentCopied:false,
        examHistOpen:false, examHistory:null,
        form:null, toast:'', gform:null},
@@ -1148,7 +1148,9 @@ async function doStuSearch(q) {
 function payBadge(s) {
   if (s.is_registry) return `<span class="pay-badge reg">🏛 reyestr</span>`;
   if (s.frozen) return `<span class="pay-badge" style="background:var(--card2);color:var(--hint)">❄️ muzlatilgan</span>`;
-  return s.paid ? `<span class="pay-badge ok">✅ to'lagan</span>` : `<span class="pay-badge no">❌ qarzdor</span>`;
+  if (s.paid) return `<span class="pay-badge ok">✅ to'lagan</span>`;
+  const months = s.debt_months > 1 ? ` (${s.debt_months} oy)` : '';
+  return `<span class="pay-badge no">❌ qarzdor${months}</span>`;
 }
 function stuRow(s, showGroup) {
   return `<div class="srow-row" data-act="stu-open" data-sid="${s.id}">
@@ -1268,17 +1270,36 @@ function viewStuDetail() {
     <button class="abtn" style="width:100%;margin-top:10px" data-act="stu-exam-toggle">📝 Nazorat natijalari ${st.examHistOpen ? '▴' : '▾'}</button>
     ${st.examHistOpen ? viewExamHistory() : ''}`;
 }
+function recentMonths(n = 4) {
+  const base = (S.me && S.me.today ? S.me.today : new Date().toISOString()).slice(0, 7);
+  let [y, m] = base.split('-').map(Number);
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`);
+    m--; if (m === 0) { m = 12; y--; }
+  }
+  return out;
+}
+function payMonthSelect() {
+  const st = S.stu, cur = recentMonths()[0];
+  if (!st.payMonth) st.payMonth = cur;
+  return `<select class="input" id="payMonth">${recentMonths().map(mo =>
+    `<option value="${mo}" ${mo === st.payMonth ? 'selected' : ''}>${mo}${mo === cur ? ' (shu oy)' : ' - o\'tgan oy qarzi'}</option>`).join('')}</select>`;
+}
 function viewPayForm(s) {
   const st = S.stu, sug = suggestedPay(s.grade);
   if (sug && !st.payCustom) {
     return `<div class="inline-form" style="flex-direction:column;align-items:stretch;gap:8px">
+      <label class="sub">Qaysi oy uchun?</label>${payMonthSelect()}
       <button class="primary" data-act="stu-pay-suggested" data-amt="${sug}" ${S.busy ? 'disabled' : ''}>✅ ${money(sug)} so'm to'landi</button>
       <button class="secondary" data-act="stu-pay-custom-toggle">✏️ Boshqa summa kiritish</button>
     </div>`;
   }
-  return `<div class="inline-form"><input class="input" id="payAmt" type="number" inputmode="numeric"
+  return `<div class="inline-form" style="flex-direction:column;align-items:stretch;gap:8px">
+    <label class="sub">Qaysi oy uchun?</label>${payMonthSelect()}
+    <div class="srow"><input class="input" id="payAmt" type="number" inputmode="numeric"
       placeholder="Summa, masalan 300000" value="${esc(st.payAmount)}">
-    <button class="primary" style="flex:none" data-act="stu-pay-send" ${S.busy ? 'disabled' : ''}>Yubor</button></div>`;
+    <button class="primary" style="flex:none" data-act="stu-pay-send" ${S.busy ? 'disabled' : ''}>Yubor</button></div></div>`;
 }
 function viewExamHistory() {
   const h = S.stu.examHistory;
@@ -1393,13 +1414,16 @@ async function saveStudent() {
 async function sendPayment(directAmt) {
   const amt = directAmt || parseInt(document.getElementById('payAmt').value, 10);
   if (!amt || amt <= 0) return alert("Musbat summa kiriting.");
+  const monthEl = document.getElementById('payMonth');
+  const mo = monthEl ? monthEl.value : (S.stu.payMonth || recentMonths()[0]);
   S.busy = true; render();
   try {
-    await api('/api/payments', {method:'POST', body: JSON.stringify({student: S.stu.detail.id, amount: amt})});
+    await api('/api/payments', {method:'POST', body: JSON.stringify({student: S.stu.detail.id, amount: amt, month: mo})});
     haptic('medium');
-    S.stu.detail = {...S.stu.detail, paid: true};
-    S.stu.payOpen = false; S.stu.payAmount = ''; S.stu.payCustom = false;
+    S.stu.payOpen = false; S.stu.payAmount = ''; S.stu.payCustom = false; S.stu.payMonth = '';
     await refreshStuGroup();
+    const fresh = S.stu.students.find(x => x.id === S.stu.detail.id);
+    S.stu.detail = fresh ? {...S.stu.detail, ...fresh} : {...S.stu.detail, paid: mo === recentMonths()[0]};
     try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
   } catch (e) { alert(e.message); }
   S.busy = false; render();
