@@ -256,10 +256,11 @@ async def check_attendance_reminders(bot: Bot, db):
     for g in await db.fetchall("SELECT g.id, g.name, g.teacher_id, g.lesson_days, g.lesson_time, u.full_name tname "
                                "FROM groups g LEFT JOIN users u ON u.tg_id=g.teacher_id "
                                "WHERE g.lesson_days<>'' AND g.lesson_time<>'' AND g.teacher_id IS NOT NULL"):
-        if str(now.isoweekday()) not in g["lesson_days"].split(","):
+        t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], str(now.isoweekday()))
+        if not t:
             continue
         try:
-            hh, mm = map(int, g["lesson_time"].split(":"))
+            hh, mm = map(int, t.split(":"))
         except ValueError:
             continue
         late = (now - now.replace(hour=hh, minute=mm, second=0, microsecond=0)).total_seconds() / 60
@@ -276,7 +277,7 @@ async def check_attendance_reminders(bot: Bot, db):
                        InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(
                            text="📝 Davomat olish", callback_data=f"ag:{g['id']}")]]))
                 try:
-                    await bot.send_message(g["teacher_id"], f"⏰ {g['name']} guruhi ({g['lesson_time']}) davomati hali "
+                    await bot.send_message(g["teacher_id"], f"⏰ {g['name']} guruhi ({t}) davomati hali "
                                            "olinmadi. Iltimos, belgilab yuboring.", reply_markup=kb_)
                 except Exception:
                     log.warning("Eslatma yuborilmadi: %s", g["teacher_id"])
@@ -286,7 +287,7 @@ async def check_attendance_reminders(bot: Bot, db):
                 await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (k2,))
                 tname = g["tname"] or "Noma'lum o'qituvchi"
                 text = (f"🚨🚨🚨 DIQQAT: {tname} — {g['name']} guruhi davomatini OLMADI!\n"
-                       f"Dars vaqti: {g['lesson_time']}, shu kun ({today}) uchun 3 soatdan ko'p o'tdi, "
+                       f"Dars vaqti: {t}, shu kun ({today}) uchun 3 soatdan ko'p o'tdi, "
                        f"davomat hali ham kiritilmagan.")
                 for u in await db.fetchall("SELECT tg_id FROM users WHERE role IN ('admin','director')"):
                     try:
@@ -971,17 +972,23 @@ class Schedule(StatesGroup):
 
 
 WD_NAMES = [("1", "Du"), ("2", "Se"), ("3", "Ch"), ("4", "Pa"), ("5", "Ju"), ("6", "Sh"), ("7", "Ya")]
+WD_LABELS = dict(WD_NAMES)
 
 
 async def _schedule_card(db, gid):
     g = await db.fetchone("SELECT * FROM groups WHERE id=?", (gid,))
     days = set((g["lesson_days"] or "").split(","))
+    per_day = D.parse_lesson_time_map(g["lesson_time"])
     b = InlineKeyboardBuilder()
     for n, name in WD_NAMES:
         b.button(text=("✅ " if n in days else "") + name, callback_data=f"sd:{gid}:{n}")
     b.adjust(4)
-    b.row(InlineKeyboardButton(text=f"⏰ Vaqt: {g['lesson_time'] or 'kiritilmagan'}", callback_data=f"sdt:{gid}"))
-    text = (f"🗓 <b>{g['name']}</b> dars jadvali\nKunlarni bosib belgilang va vaqtni kiriting.\n"
+    for n, name in WD_NAMES:
+        if n in days:
+            t = per_day.get(n) or (g["lesson_time"] if not per_day else None) or "kiritilmagan"
+            b.row(InlineKeyboardButton(text=f"⏰ {name}: {t}", callback_data=f"sdt:{gid}:{n}"))
+    text = (f"🗓 <b>{g['name']}</b> dars jadvali\nKunlarni bosib belgilang, so'ng har bir kun uchun "
+            "alohida vaqt kiriting (kunlar vaqti har xil bo'lsa ham bo'ladi).\n"
             "Shunda dars vaqtidan keyin davomat olinmasa, o'qituvchiga eslatma boradi.")
     return text, b.as_markup()
 
@@ -1002,10 +1009,17 @@ async def sch_group(c: CallbackQuery, db):
 @router.callback_query(F.data.startswith("sd:"), STAFF)
 async def sch_toggle(c: CallbackQuery, db):
     _, gid, n = c.data.split(":")
-    g = await db.fetchone("SELECT lesson_days FROM groups WHERE id=?", (int(gid),))
+    g = await db.fetchone("SELECT lesson_days, lesson_time FROM groups WHERE id=?", (int(gid),))
     days = {d for d in (g["lesson_days"] or "").split(",") if d}
-    days ^= {n}
-    await db.execute("UPDATE groups SET lesson_days=? WHERE id=?", (",".join(sorted(days)), int(gid)))
+    per_day = D.parse_lesson_time_map(g["lesson_time"])
+    if n in days:
+        days.discard(n)
+        per_day.pop(n, None)
+    else:
+        days.add(n)
+    new_time = ",".join(f"{d}={t}" for d, t in sorted(per_day.items(), key=lambda x: int(x[0]))) if per_day else g["lesson_time"]
+    await db.execute("UPDATE groups SET lesson_days=?, lesson_time=? WHERE id=?",
+                     (",".join(sorted(days, key=int)), new_time or "", int(gid)))
     text, mk = await _schedule_card(db, int(gid))
     await c.message.edit_text(text, reply_markup=mk, parse_mode="HTML")
     await c.answer()
@@ -1013,9 +1027,11 @@ async def sch_toggle(c: CallbackQuery, db):
 
 @router.callback_query(F.data.startswith("sdt:"), STAFF)
 async def sch_time(c: CallbackQuery, state: FSMContext):
+    _, gid, n = c.data.split(":")
     await state.set_state(Schedule.time)
-    await state.update_data(gid=int(c.data[4:]))
-    await c.message.answer("Dars boshlanish vaqti (masalan 15:00). Olib tashlash uchun - yuboring:")
+    await state.update_data(gid=int(gid), day=n)
+    await c.message.answer(f"{WD_LABELS.get(n, n)} kuni dars boshlanish vaqti (masalan 15:00). "
+                           "Olib tashlash uchun - yuboring:")
     await c.answer()
 
 
@@ -1031,8 +1047,22 @@ async def sch_time_save(m: Message, db, state: FSMContext):
             t = f"{hh:02d}:{mm:02d}"
         except Exception:
             return await m.answer("Vaqt noto'g'ri. Masalan: 15:00")
-    gid = (await state.get_data())["gid"]
-    await db.execute("UPDATE groups SET lesson_time=? WHERE id=?", (t, gid))
+    d = await state.get_data()
+    gid, day = d["gid"], d["day"]
+    g = await db.fetchone("SELECT lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
+    days = {x for x in (g["lesson_days"] or "").split(",") if x}
+    per_day = D.parse_lesson_time_map(g["lesson_time"])
+    # Agar eski (bitta umumiy vaqt) format bo'lsa, boshqa kunlarga ham o'sha vaqtni saqlab qolamiz,
+    # faqat shu kunni alohida o'zgartiramiz - shunda avvaldan bir xil bo'lgan kunlar buzilmaydi.
+    if not per_day and g["lesson_time"]:
+        for x in days:
+            per_day[x] = g["lesson_time"]
+    if t:
+        per_day[day] = t
+    else:
+        per_day.pop(day, None)
+    new_time = ",".join(f"{x}={v}" for x, v in sorted(per_day.items(), key=lambda p: int(p[0])))
+    await db.execute("UPDATE groups SET lesson_time=? WHERE id=?", (new_time, gid))
     await state.clear()
     text, mk = await _schedule_card(db, gid)
     await m.answer("✅ Saqlandi.\n" + text, reply_markup=mk, parse_mode="HTML")

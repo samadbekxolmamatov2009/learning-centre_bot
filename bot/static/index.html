@@ -271,7 +271,7 @@ function viewGroupsList(g, title) {
   return `<div class="top"><h1 style="padding-top:0">${esc(title)}</h1>${notifBell()}</div>
     <div class="sub" style="margin-top:-6px">Bugun: ${fmtDay(S.me.today)}.${S.me.today.slice(0,4)}</div><div class="cards">` +
     g.map(x => `<button class="gcard" data-act="open" data-id="${x.id}">
-      <div><div class="t">${esc(x.name)}</div><div class="sub">${x.students} ta o'quvchi${x.time ? ' · ' + esc(x.time) : ''}</div></div>
+      <div><div class="t">${esc(x.name)}</div><div class="sub">${x.students} ta o'quvchi${x.schedule ? ' · ' + esc(x.schedule) : ''}</div></div>
       <span class="badge ${x.taken_today ? 'done' : ''}">${x.taken_today ? 'Bugun olingan' : 'Olinmagan'}</span></button>`).join('') + '</div>';
 }
 function viewGroups() { return viewGroupsList(S.me.groups, 'Guruhni tanlang'); }
@@ -953,6 +953,10 @@ function viewHrBranchForm() {
     ${S.hr.toast ? `<div class="toast">${esc(S.hr.toast)}</div>` : ''}
     <div class="field"><label>Filial nomi <span class="req">*</span></label>
       <input class="input" id="b_name" placeholder="masalan Chilonzor" value="${esc(f.name)}" autocomplete="off"></div>
+    <div class="field"><label>Qarzdorlik qaysi oydan hisoblansin</label>
+      <input class="input" id="b_floor" type="month" value="${esc(f.debt_floor_month || '')}">
+      <div class="sub" style="margin-top:4px">Bu filial ishga tushgan oy - shundan oldingi oylar uchun hech qachon
+        qarzdorlik ko'rsatilmaydi. Bo'sh qoldirilsa, markazning umumiy sozlamasi ishlatiladi.</div></div>
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
       <button class="primary" data-act="hr-branch-save" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>
     ${isEdit ? `<button class="abtn" style="width:100%;margin-top:20px" data-act="hr-branch-assign" data-id="${f.id}">
@@ -960,20 +964,21 @@ function viewHrBranchForm() {
       <div class="sub" style="margin-top:6px">Hali hech qaysi filialga biriktirilmagan barcha guruhlarni shu filialga o'tkazadi.</div>
       <button class="abtn danger" style="width:100%;margin-top:20px" data-act="hr-branch-del" data-id="${f.id}">🗑 Filialni o'chirish</button>` : ''}`;
 }
-function hrNewBranch() { S.hr.bform = {mode:'add', id:null, name:''}; S.hr.toast = ''; S.hr.view = 'bform'; render(); }
+function hrNewBranch() { S.hr.bform = {mode:'add', id:null, name:'', debt_floor_month:''}; S.hr.toast = ''; S.hr.view = 'bform'; render(); }
 function hrOpenBranch(id) {
   const b = S.hr.branches.find(x => x.id === id);
   if (!b) return;
-  S.hr.bform = {mode:'edit', id, name:b.name}; S.hr.toast = ''; S.hr.view = 'bform'; render();
+  S.hr.bform = {mode:'edit', id, name:b.name, debt_floor_month:b.debt_floor_month || ''}; S.hr.toast = ''; S.hr.view = 'bform'; render();
 }
 async function hrSaveBranch() {
   const f = S.hr.bform;
   f.name = document.getElementById('b_name').value.trim();
+  f.debt_floor_month = document.getElementById('b_floor').value || '';
   if (f.name.length < 1) return alert('Filial nomini kiriting.');
   S.busy = true; render();
   try {
-    if (f.mode === 'add') await api('/api/branches', {method:'POST', body: JSON.stringify({name:f.name})});
-    else await api(`/api/branches/${f.id}`, {method:'PATCH', body: JSON.stringify({name:f.name})});
+    if (f.mode === 'add') await api('/api/branches', {method:'POST', body: JSON.stringify({name:f.name, debt_floor_month:f.debt_floor_month})});
+    else await api(`/api/branches/${f.id}`, {method:'PATCH', body: JSON.stringify({name:f.name, debt_floor_month:f.debt_floor_month})});
     haptic('medium');
     await refreshStaff();
     S.dashBranches = null; S.stu.groups = [];
@@ -1519,11 +1524,25 @@ async function saveGroup() {
 
 /* ---------- guruh sozlamalari (staff) ---------- */
 const WD_SHORT = [['1','Du'],['2','Se'],['3','Ch'],['4','Pa'],['5','Ju'],['6','Sh'],['7','Ya']];
+function parseLessonTimeMap(lessonTime) {
+  const map = {};
+  if (lessonTime && lessonTime.includes('=')) {
+    for (const part of lessonTime.split(',')) {
+      const i = part.indexOf('=');
+      if (i > 0) map[part.slice(0, i)] = part.slice(i + 1);
+    }
+  }
+  return map;
+}
 function openGroupEdit(gid) {
   const g = S.stu.groups.find(x => x.id === gid);
   if (!g) return;
-  S.stu.gedit = {id: gid, name: g.name, teacher: g.teacherId ?? '', branch: g.branch_id ?? '',
-    days: new Set((g.lesson_days || '').split(',').filter(Boolean)), time: g.lesson_time || ''};
+  const days = new Set((g.lesson_days || '').split(',').filter(Boolean));
+  const perDay = parseLessonTimeMap(g.lesson_time || '');
+  const times = {};
+  const hasPerDay = Object.keys(perDay).length > 0;
+  for (const d of days) times[d] = hasPerDay ? (perDay[d] || '') : (g.lesson_time || '');
+  S.stu.gedit = {id: gid, name: g.name, teacher: g.teacherId ?? '', branch: g.branch_id ?? '', days, times};
   S.stu.toast = '';
   S.stu.view = 'gedit';
   render();
@@ -1533,6 +1552,12 @@ function viewGroupEdit() {
   const g = S.stu.groups.find(x => x.id === f.id);
   const dayChips = WD_SHORT.map(([n, label]) =>
     `<button class="dchip ${f.days.has(n) ? 'on' : ''}" data-act="ge-day" data-d="${n}">${label}</button>`).join('');
+  const sortedDays = [...f.days].sort((a, b) => a - b);
+  const timeInputs = sortedDays.map(n => {
+    const label = WD_SHORT.find(([dn]) => dn === n)[1];
+    return `<div class="field"><label>⏰ ${label} kuni dars vaqti</label>
+      <input class="input" id="ge_time_${n}" type="time" value="${esc(f.times[n] || '')}"></div>`;
+  }).join('');
   return `<div class="top"><button class="back" data-act="stu-gedit-back">‹</button><h1>⚙️ ${esc(g ? g.name : '')}</h1></div>
     ${S.stu.toast ? `<div class="toast">${esc(S.stu.toast)}</div>` : ''}
     <div class="field"><label>Guruh nomi</label>
@@ -1544,9 +1569,9 @@ function viewGroupEdit() {
       <select class="input" id="ge_branch"><option value="">— filialsiz —</option>
         ${S.stu.branches.map(b => `<option value="${b.id}" ${String(b.id) === String(f.branch) ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
     <div class="field"><label>🗓 Dars kunlari (ixtiyoriy)</label><div class="strip" style="padding-top:0">${dayChips}</div></div>
-    <div class="field"><label>⏰ Dars vaqti</label>
-      <input class="input" id="ge_time" type="time" value="${esc(f.time)}"></div>
-    <div class="sub">Dars vaqtidan 20 daqiqa o'tib davomat olinmasa, o'qituvchiga eslatma boradi.</div>
+    ${timeInputs}
+    <div class="sub">Har bir kun uchun vaqtni alohida kiriting - kunlar vaqti har xil bo'lsa ham mumkin (masalan
+      dushanba 09:00, chorshanba 15:00). Dars vaqtidan 10 daqiqa o'tib davomat olinmasa, o'qituvchiga eslatma boradi.</div>
     <div class="form-actions"><button class="secondary" data-act="stu-gedit-back">Bekor qilish</button>
       <button class="primary" data-act="stu-gedit-save" ${S.busy ? 'disabled' : ''}>Saqlash</button></div>
     <button class="abtn danger" style="width:100%;margin-top:20px" data-act="stu-gedit-delete">🗑 Guruhni o'chirish</button>`;
@@ -1555,15 +1580,29 @@ async function saveGroupEdit() {
   const f = S.stu.gedit;
   const name = document.getElementById('ge_name').value.trim();
   const teacher = document.getElementById('ge_teacher').value;
-  const time = document.getElementById('ge_time').value;
   const branchEl = document.getElementById('ge_branch');
   const branch = branchEl ? branchEl.value : '';
+  const days = [...f.days].sort((a, b) => a - b);
+  const timeVals = {};
+  for (const d of days) {
+    const el = document.getElementById(`ge_time_${d}`);
+    timeVals[d] = el ? el.value : '';
+  }
   if (!name) return alert('Guruh nomini kiriting.');
+  const filled = days.filter(d => timeVals[d]);
+  if (days.length && filled.length < days.length) {
+    return alert("Belgilangan har bir dars kuni uchun vaqt kiriting (yoki kerak bo'lmagan kunni belgidan olib tashlang).");
+  }
+  let lessonTime = '';
+  if (filled.length) {
+    const allSame = new Set(filled.map(d => timeVals[d])).size === 1;
+    lessonTime = allSame ? timeVals[days[0]] : filled.map(d => `${d}=${timeVals[d]}`).join(',');
+  }
   S.busy = true; render();
   try {
     await api(`/api/groups/${f.id}`, {method:'PATCH', body: JSON.stringify(
       {name, teacher: teacher || null, branch: branch || null,
-       lesson_days: [...f.days].sort().join(','), lesson_time: time})});
+       lesson_days: days.join(','), lesson_time: lessonTime})});
     haptic('medium');
     const d = await api('/api/groups'); S.stu.groups = d.groups; S.stu.teachers = d.teachers || []; S.stu.branches = d.branches || [];
     S.stu.view = 'groups';

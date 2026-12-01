@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS teachers(
     low_pay_percent INTEGER NOT NULL DEFAULT 40);
 CREATE TABLE IF NOT EXISTS branches(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
+    debt_floor_month TEXT NOT NULL DEFAULT '',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS groups(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
@@ -207,6 +208,9 @@ class Database:
         escols = [r["name"] for r in await self.fetchall("PRAGMA table_info(exam_scores)")]
         if "grade" not in escols:
             await self.execute("ALTER TABLE exam_scores ADD COLUMN grade TEXT NOT NULL DEFAULT ''")
+        brcols = [r["name"] for r in await self.fetchall("PRAGMA table_info(branches)")]
+        if "debt_floor_month" not in brcols:
+            await self.execute("ALTER TABLE branches ADD COLUMN debt_floor_month TEXT NOT NULL DEFAULT ''")
 
     async def close(self):
         pass
@@ -356,16 +360,57 @@ def current_month() -> str:
     return today_local().strftime("%Y-%m")
 
 
+def parse_lesson_time_map(lesson_time):
+    """lesson_time ustunida '=' bo'lsa - har hafta kuni uchun alohida vaqt xaritasi
+    ('1=09:00,3=15:00,5=16:30' -> {'1':'09:00','3':'15:00','5':'16:30'}). Bo'lmasa (eski format -
+    hamma kunga bitta vaqt), bo'sh dict qaytaradi."""
+    m = {}
+    if lesson_time and "=" in lesson_time:
+        for part in lesson_time.split(","):
+            if "=" in part:
+                d, t = part.split("=", 1)
+                if d:
+                    m[d] = t
+    return m
+
+
+def lesson_time_for_day(lesson_days, lesson_time, weekday_str):
+    """Shu hafta kuni (masalan '3' - chorshanba) uchun amaldagi dars boshlanish vaqtini qaytaradi,
+    yoki o'sha kun dars kuni sifatida belgilanmagan/vaqti yo'q bo'lsa None."""
+    if not lesson_days or not lesson_time or weekday_str not in lesson_days.split(","):
+        return None
+    per_day = parse_lesson_time_map(lesson_time)
+    return per_day.get(weekday_str) if per_day else lesson_time
+
+
+def format_lesson_schedule(lesson_days, lesson_time, day_labels):
+    """Ko'rsatish uchun matn hosil qiladi. Har kuni bir xil vaqt bo'lsa (eski format)
+    'Du Ch Ju 15:00' kabi qisqa, kunlar bo'yicha vaqt har xil bo'lsa
+    'Du 09:00, Ch 15:00, Ju 16:30' kabi batafsil ko'rsatadi. day_labels -
+    {hafta_kuni_raqami: qisqa_nom} lug'ati (masalan {'1':'Du', ...})."""
+    if not lesson_days:
+        return ""
+    days = sorted((d for d in lesson_days.split(",") if d in day_labels), key=int)
+    if not days:
+        return ""
+    per_day = parse_lesson_time_map(lesson_time)
+    if per_day:
+        return ", ".join(f"{day_labels[d]} {per_day[d]}" if per_day.get(d) else day_labels[d] for d in days)
+    names = " ".join(day_labels[d] for d in days)
+    return (names + (" " + lesson_time if lesson_time else "")).strip()
+
+
 def lesson_window_ok(lesson_days, lesson_time, day) -> bool:
     """Guruhda dars jadvali (kun+vaqt) belgilangan bo'lsa, davomat faqat o'sha dars kunida,
-    dars vaqtidan boshlab 3 soat ichida kiritilishi mumkin. Jadval belgilanmagan bo'lsa
-    (kun yoki vaqt bo'sh) cheklovsiz - har doim True."""
+    dars vaqtidan boshlab 3 soat ichida kiritilishi mumkin (har hafta kuni o'z vaqtiga ega
+    bo'lishi mumkin). Jadval belgilanmagan bo'lsa (kun yoki vaqt bo'sh) cheklovsiz - har doim True."""
     if not lesson_days or not lesson_time:
         return True
-    if str(day.isoweekday()) not in lesson_days.split(","):
+    t = lesson_time_for_day(lesson_days, lesson_time, str(day.isoweekday()))
+    if not t:
         return False
     try:
-        h, mi = (int(x) for x in lesson_time.split(":"))
+        h, mi = (int(x) for x in t.split(":"))
     except Exception:
         return True
     tz = timezone(timedelta(hours=TZ_OFFSET))
@@ -470,14 +515,27 @@ def _consecutive_unpaid(paid_months_set, month, floor_month=DEBT_FLOOR_MONTH_DEF
     return count
 
 
+async def get_debt_floor_month(db, branch_id):
+    """Shu filial qachondan boshlab qarzdorlik hisoblanishini qaytaradi. Avval filialning o'ziga
+    belgilangan boshlanish oyi (branches.debt_floor_month) tekshiriladi - har bir filial o'z
+    vaqtida ishga tushgan bo'lsa, shu orqali alohida belgilanadi. Bo'lmasa, umumiy
+    "qarzdorlik_boshlanish_oyi" sozlamasiga, undan keyin DEBT_FLOOR_MONTH_DEFAULT'ga tushadi."""
+    if branch_id:
+        b = await fetchone(db, "SELECT debt_floor_month FROM branches WHERE id=?", (branch_id,))
+        if b and b["debt_floor_month"]:
+            return b["debt_floor_month"]
+    return await get_setting(db, "qarzdorlik_boshlanish_oyi", DEBT_FLOOR_MONTH_DEFAULT)
+
+
 async def group_debt_months(db, group_id, month=None):
     """Guruhdagi har bir qarzdor o'quvchi uchun, joriy oydan orqaga qarab ketma-ket
     necha oydan beri to'lov kiritilmaganini hisoblaydi (masalan 2 - demak shu oy va
     undan oldingi oy ham to'lanmagan). Faqat kamida 1 oy qarzi bo'lganlar qaytariladi
-    (reyestr/muzlatilganlar hisobga kirmaydi, "qarzdorlik_boshlanish_oyi"dan oldingi
-    oylar ham hisobga kirmaydi). {student_id: oylar_soni}."""
+    (reyestr/muzlatilganlar hisobga kirmaydi, filialning (yoki umumiy) boshlanish oyidan
+    oldingi oylar ham hisobga kirmaydi). {student_id: oylar_soni}."""
     month = month or current_month()
-    floor_month = await get_setting(db, "qarzdorlik_boshlanish_oyi", DEBT_FLOOR_MONTH_DEFAULT)
+    g = await fetchone(db, "SELECT branch_id FROM groups WHERE id=?", (group_id,))
+    floor_month = await get_debt_floor_month(db, g["branch_id"] if g else None)
     studs = await fetchall(db, "SELECT id FROM students WHERE group_id=? AND hidden=0 "
                               "AND is_registry=0 AND frozen=0", (group_id,))
     ids = [s["id"] for s in studs]
@@ -500,7 +558,9 @@ async def group_debt_months(db, group_id, month=None):
 async def student_debt_months(db, student_id, month=None):
     """Bitta o'quvchi uchun group_debt_months bilan bir xil hisob-kitob (yagona so'rov)."""
     month = month or current_month()
-    floor_month = await get_setting(db, "qarzdorlik_boshlanish_oyi", DEBT_FLOOR_MONTH_DEFAULT)
+    s = await fetchone(db, "SELECT g.branch_id FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=?",
+                       (student_id,))
+    floor_month = await get_debt_floor_month(db, s["branch_id"] if s else None)
     rows = await fetchall(db, "SELECT DISTINCT month FROM payments WHERE student_id=?", (student_id,))
     return _consecutive_unpaid({r["month"] for r in rows}, month, floor_month)
 

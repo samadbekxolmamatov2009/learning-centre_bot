@@ -25,6 +25,7 @@ from .handlers import normalize_phone, can_access_group
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 MAX_AUTH_AGE = 24 * 3600
+WD_SHORT = {"1": "Du", "2": "Se", "3": "Ch", "4": "Pa", "5": "Ju", "6": "Sh", "7": "Ya"}
 
 
 def verify_init_data(init_data: str, token: str, max_age: int = MAX_AUTH_AGE):
@@ -147,7 +148,8 @@ async def api_me(request):
 
     def group_out(g):
         return {"id": g["id"], "name": g["name"], "students": counts.get(g["id"], 0),
-                "taken_today": g["id"] in taken, "days": g["lesson_days"], "time": g["lesson_time"]}
+                "taken_today": g["id"] in taken, "days": g["lesson_days"], "time": g["lesson_time"],
+                "schedule": D.format_lesson_schedule(g["lesson_days"], g["lesson_time"], WD_SHORT)}
 
     also_teaches = False
     teaching_groups = []
@@ -184,9 +186,10 @@ async def api_attendance_get(request):
     recent = await A.lesson_days(db, gid, 8)
     can_submit = (role != "teacher" or day != today or
                  D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day))
+    day_time = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], str(day.isoweekday()))
     return web.json_response({
         "group": {"id": g["id"], "name": g["name"]}, "day": day.isoformat(), "today": today.isoformat(),
-        "can_submit": can_submit, "lesson_time": g["lesson_time"] or None,
+        "can_submit": can_submit, "lesson_time": day_time,
         "has_record": bool(existing), "hist_days": days, "recent_days": recent,
         "students": [{"id": s["id"], "name": f"{s['last_name']} {s['first_name']}", "grade": s["grade"],
                       "phone": s["phone"], "status": existing.get(s["id"], "present"),
@@ -373,7 +376,8 @@ async def api_branches_get(request):
     uid, role, _ = await auth(request)
     db = request.app["db"]
     scope = await D.admin_branch_scope(db, uid, role)
-    sql = ("SELECT b.id, b.name, (SELECT COUNT(*) FROM groups g WHERE g.branch_id=b.id AND g.archived=0) AS groups "
+    sql = ("SELECT b.id, b.name, b.debt_floor_month, "
+          "(SELECT COUNT(*) FROM groups g WHERE g.branch_id=b.id AND g.archived=0) AS groups "
           "FROM branches b")
     args = ()
     if scope is not None:
@@ -384,6 +388,15 @@ async def api_branches_get(request):
     return web.json_response({"branches": [dict(r) for r in rows]})
 
 
+def _clean_floor_month(raw):
+    """'' -> '' (umumiy sozlamaga tushadi), 'YYYY-MM' -> o'zi, aks holda ValueError."""
+    v = (raw or "").strip()
+    if not v:
+        return ""
+    date.fromisoformat(v + "-01")
+    return v
+
+
 async def api_branch_post(request):
     uid, role, _ = await auth(request)
     if role != "director":
@@ -392,13 +405,14 @@ async def api_branch_post(request):
     try:
         body = await request.json()
         name = clean_text(body.get("name"), 60)
+        floor_month = _clean_floor_month(body.get("debt_floor_month"))
     except Exception:
         return bad("So'rov noto'g'ri")
     if not name:
         return bad("Filial nomini kiriting")
     if await db.fetchone("SELECT 1 FROM branches WHERE name=?", (name,)):
         return bad("Bunday nomli filial bor")
-    await db.execute("INSERT INTO branches(name) VALUES(?)", (name,))
+    await db.execute("INSERT INTO branches(name, debt_floor_month) VALUES(?,?)", (name, floor_month))
     b = await db.fetchone("SELECT id FROM branches WHERE name=?", (name,))
     return web.json_response({"ok": True, "id": b["id"]})
 
@@ -412,6 +426,7 @@ async def api_branch_patch(request):
         bid = int(request.match_info["bid"])
         body = await request.json()
         name = clean_text(body.get("name"), 60)
+        floor_month = _clean_floor_month(body.get("debt_floor_month"))
     except Exception:
         return bad("So'rov noto'g'ri")
     if not name:
@@ -420,7 +435,7 @@ async def api_branch_patch(request):
         return bad("Topilmadi", 404)
     if await db.fetchone("SELECT 1 FROM branches WHERE name=? AND id<>?", (name, bid)):
         return bad("Bunday nomli filial bor")
-    await db.execute("UPDATE branches SET name=? WHERE id=?", (name, bid))
+    await db.execute("UPDATE branches SET name=?, debt_floor_month=? WHERE id=?", (name, floor_month, bid))
     return web.json_response({"ok": True})
 
 
@@ -1843,9 +1858,20 @@ async def api_group_patch(request):
         t = (body["lesson_time"] or "").strip()
         if t:
             try:
-                hh, mm = t.split(":")
-                assert 0 <= int(hh) < 24 and 0 <= int(mm) < 60
-                t = f"{int(hh):02d}:{int(mm):02d}"
+                if "=" in t:
+                    # har kun uchun alohida vaqt: '1=09:00,3=15:00'
+                    norm = []
+                    for part in t.split(","):
+                        d, tm = part.split("=", 1)
+                        assert d in "1234567"
+                        hh, mm = tm.split(":")
+                        assert 0 <= int(hh) < 24 and 0 <= int(mm) < 60
+                        norm.append(f"{d}={int(hh):02d}:{int(mm):02d}")
+                    t = ",".join(norm)
+                else:
+                    hh, mm = t.split(":")
+                    assert 0 <= int(hh) < 24 and 0 <= int(mm) < 60
+                    t = f"{int(hh):02d}:{int(mm):02d}"
             except Exception:
                 return bad("Dars vaqti noto'g'ri (masalan 15:00)")
         await db.execute("UPDATE groups SET lesson_time=? WHERE id=?", (t, gid))
@@ -1988,8 +2014,9 @@ async def api_notifications(request):
 
     for g in groups:
         if g["lesson_days"] and wd in g["lesson_days"].split(",") and g["id"] not in taken_today:
+            day_t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], wd)
             items.append({"kind": "no_attendance", "icon": "⏰", "group": g["id"], "group_name": g["name"],
-                         "text": f"{g['name']}: bugungi dars ({g['lesson_time'] or '-'}) davomati hali olinmagan"})
+                         "text": f"{g['name']}: bugungi dars ({day_t or '-'}) davomati hali olinmagan"})
         n = debt_counts.get(g["id"], 0)
         if n:
             items.append({"kind": "debtors", "icon": "❌", "group": g["id"], "group_name": g["name"],
