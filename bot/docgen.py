@@ -6,6 +6,8 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt
 
+from . import db as D
+
 WD_LABELS = {"1": "Du", "2": "Se", "3": "Ch", "4": "Pa", "5": "Ju", "6": "Sh", "7": "Ya"}
 
 COL_HEADERS = ["T/r", "O'quvchining ism-sharifi", "Sinfi", "Kelgan sana", "Tel nomer",
@@ -42,14 +44,12 @@ def group_roster_docx(group_name, teacher_name, lesson_days, lesson_time, studen
     section.left_margin = section.right_margin = Inches(0.5)
     section.top_margin = section.bottom_margin = Inches(0.5)
 
-    days_label = ", ".join(WD_LABELS[d] for d in (lesson_days or "").split(",") if d in WD_LABELS)
+    schedule_label = D.format_lesson_schedule(lesson_days, lesson_time, WD_LABELS)
     parts = [group_name]
     if teacher_name:
         parts.append(teacher_name)
-    if days_label:
-        parts.append(days_label)
-    if lesson_time:
-        parts.append(lesson_time)
+    if schedule_label:
+        parts.append(schedule_label)
     heading = doc.add_heading(" — ".join(parts), level=1)
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
 

@@ -97,7 +97,10 @@ Turso o'rnatilmasa lokal `DB_PATH` (SQLite) ishlatiladi - Render'da deploydan ke
   dars vaqtidan boshlab **3 soat ichida** kirita oladi - boshqa kunlarda yoki vaqt oralig'idan tashqarida esa yo'q.
   Admin/direktor bu cheklovdan mustasno (istalgan vaqtda, shu jumladan tuzatish uchun o'tgan kunlarni ham kirita oladi).
   Bir kun uchun davomat bir necha marta yuborilsa ham xavfsiz - yozuv ustma-ust yangilanadi, reyestr to'lovi
-  hech qachon ikki marta hisoblanib ketmaydi.
+  hech qachon ikki marta hisoblanib ketmaydi. **Har bir dars kuni uchun alohida vaqt** kiritish mumkin (masalan
+  dushanba 09:00, chorshanba 15:00, juma 16:30 - hammasi har xil bo'lishi mumkin) - dars jadvali formasida
+  (Mini App'da ham, chatda "🗓 Dars jadvali" orqali ham) kunlarni belgilagandan keyin har biriga alohida vaqt
+  kiritiladi. Eslatma va "3 soatlik oyna" cheklovi har bir kun uchun o'sha kunning o'z vaqtiga qarab hisoblanadi.
 - Vaqt Toshkent bo'yicha (`TZ_OFFSET=5`).
 
 ## Guruhsiz qolgan o'quvchilarni tozalash (faqat direktor)
@@ -204,7 +207,12 @@ necha oydan beri qarzdorligi ham ko'rinadi (masalan "❌ qarzdor (3 oy)").
 **Muhim:** necha oylik qarzdorlik hech qachon bot ishga tushgan oydan (hozircha **2026-11** qilib
 qo'yilgan, `bot/db.py`dagi `DEBT_FLOOR_MONTH_DEFAULT`) oldinga hisoblanmaydi - undan oldin tizim
 ishlatilmagani uchun, "ma'lumot yo'qligi" qarzdorlik sifatida ko'rsatilmaydi. Kerak bo'lsa, bu sanani
-`settings` jadvalidagi `qarzdorlik_boshlanish_oyi` kaliti orqali o'zgartirish mumkin.
+`settings` jadvalidagi `qarzdorlik_boshlanish_oyi` kaliti orqali o'zgartirish mumkin. **Har bir filial
+boshqa vaqtda ishga tushgan bo'lishi mumkin** (masalan bir filial noyabrdan, boshqasi dekabrdan) -
+shuning uchun filial tahrirlash formasida ("🏢 Filiallar") **"Qarzdorlik qaysi oydan hisoblansin"**
+maydoni bor - shu filial uchun alohida boshlanish oyi belgilanadi (bo'sh qoldirilsa, markazning
+umumiy sozlamasi ishlatiladi). Masalan dekabrdan boshlangan filialga "2026-12" qo'ysangiz, o'sha
+filialdagi o'quvchilar uchun noyabr oyi hech qachon qarzdorlik sifatida ko'rsatilmaydi.
 
 ## Qarzdorlarga to'lov eslatmasi (faqat direktor)
 Panel sahifasida (yuqorida) **"📢"** tugmasi — shu oydagi **barcha** qarzdor o'quvchilarning ulangan ota-onalariga

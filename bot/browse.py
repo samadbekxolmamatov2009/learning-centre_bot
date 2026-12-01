@@ -20,8 +20,7 @@ def e(x) -> str:
 
 
 def schedule_text(g) -> str:
-    days = " ".join(DAYS[d] for d in (g["lesson_days"] or "").split(",") if d in DAYS)
-    return (days + (" " + g["lesson_time"] if g["lesson_time"] else "")).strip()
+    return D.format_lesson_schedule(g["lesson_days"], g["lesson_time"], DAYS)
 
 
 async def safe_edit(c: CallbackQuery, text: str, markup=None):
