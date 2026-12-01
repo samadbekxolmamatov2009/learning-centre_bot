@@ -93,6 +93,11 @@ CREATE TABLE IF NOT EXISTS assistants(
     teacher_id INTEGER NOT NULL REFERENCES users(tg_id),
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS idx_assistants_teacher ON assistants(teacher_id);
+CREATE TABLE IF NOT EXISTS teacher_branch_registry(
+    teacher_id INTEGER NOT NULL REFERENCES users(tg_id),
+    branch_id INTEGER NOT NULL REFERENCES branches(id),
+    rate INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(teacher_id, branch_id));
 """
 
 LEAD_STATUS_LABELS = {"new": "🆕 Yangi", "contacted": "📞 Bog'lanildi", "trial": "🎓 Sinov darsida",
@@ -596,6 +601,46 @@ async def set_setting(db, key, value):
                      "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, str(value)))
 
 
+def registry_setting_key(branch_id):
+    """Har bir filial (va filialsiz guruhlar) uchun alohida 'reyestr yashirin' sozlamasi kaliti."""
+    return f"registry_hidden_b{branch_id}" if branch_id else "registry_hidden_none"
+
+
+async def registry_hidden_for_branch(db, branch_id):
+    return await get_setting(db, registry_setting_key(branch_id)) == "1"
+
+
+async def registry_branch_stats(db):
+    """Har bir filial (va filialsiz guruhlar) bo'yicha reyestr o'quvchilar soni, yashiringanlari soni
+    va shu filial uchun 'yashirin rejim' yoqilgan-yoqilmaganligi - [{branch_id, branch_name, total,
+    hidden_count, hidden_mode}, ...]. branch_id=None - filialsiz guruhlardagi reyestr o'quvchilar."""
+    rows = await fetchall(db, "SELECT g.branch_id AS bid, COUNT(*) n, COALESCE(SUM(s.hidden),0) h "
+                              "FROM students s JOIN groups g ON g.id=s.group_id "
+                              "WHERE s.is_registry=1 AND s.archived=0 GROUP BY g.branch_id")
+    by_branch = {r["bid"]: r for r in rows}
+    branches = await fetchall(db, "SELECT id, name FROM branches ORDER BY name")
+    out = []
+    for b in branches:
+        r = by_branch.get(b["id"])
+        out.append({"branch_id": b["id"], "branch_name": b["name"], "total": r["n"] if r else 0,
+                   "hidden_count": r["h"] if r else 0, "hidden_mode": await registry_hidden_for_branch(db, b["id"])})
+    r = by_branch.get(None)
+    out.append({"branch_id": None, "branch_name": "Filialsiz", "total": r["n"] if r else 0,
+               "hidden_count": r["h"] if r else 0, "hidden_mode": await registry_hidden_for_branch(db, None)})
+    return out
+
+
+async def set_registry_hidden_branch(db, branch_id, hide):
+    """Faqat shu filial (yoki filialsiz guruhlar, branch_id=None) reyestr o'quvchilarini yashirish/ochish."""
+    if branch_id:
+        await db.execute("UPDATE students SET hidden=? WHERE is_registry=1 AND archived=0 AND group_id IN "
+                         "(SELECT id FROM groups WHERE branch_id=?)", (int(hide), branch_id))
+    else:
+        await db.execute("UPDATE students SET hidden=? WHERE is_registry=1 AND archived=0 AND group_id IN "
+                         "(SELECT id FROM groups WHERE branch_id IS NULL)", (int(hide),))
+    await set_setting(db, registry_setting_key(branch_id), "1" if hide else "0")
+
+
 async def group_income(db, group_id, month=None):
     month = month or current_month()
     row = await fetchone(db, "SELECT COALESCE(SUM(amount),0) t FROM payments "
@@ -627,6 +672,43 @@ def per_student_pay(rate: float, paid_sum: float, low_pay_percent=None) -> float
     if paid_sum <= rate * LOW_PAY_MULT:
         return paid_sum * pct / 100
     return float(rate)
+
+
+async def teacher_registry_rate(db, teacher_id, branch_id):
+    """O'qituvchining shu FILIALdagi reyestr o'quvchisi bitta darsga kelganda oladigan summasi.
+    Agar shu filial uchun alohida belgilangan bo'lsa - o'shani, aks holda o'qituvchining umumiy
+    (filialsiz guruhlar uchun ham ishlatiladigan) reyestr narxini qaytaradi. Shu orqali bir
+    o'qituvchi 2 ta filialda ham reyestr o'qitsa-yu, faqat bittasidan pul olishi mumkin bo'ladi."""
+    if branch_id:
+        row = await fetchone(db, "SELECT rate FROM teacher_branch_registry WHERE teacher_id=? AND branch_id=?",
+                             (teacher_id, branch_id))
+        if row is not None:
+            return row["rate"]
+    t = await fetchone(db, "SELECT registry_rate FROM teachers WHERE tg_id=?", (teacher_id,))
+    return t["registry_rate"] if t else 0
+
+
+async def teacher_registry_has_override(db, teacher_id, branch_id):
+    """Shu (o'qituvchi, filial) juftligi uchun reyestr narxi ataylab (hatto 0 qilib) belgilanganmi -
+    shunda narx 0 bo'lsa ham 'narx kiritilmagan' ogohlantirishi chiqmasligi kerak, chunki bu
+    'shu filialdan pul olmasin' degan ataylab qilingan tanlov."""
+    if not branch_id:
+        return False
+    row = await fetchone(db, "SELECT 1 FROM teacher_branch_registry WHERE teacher_id=? AND branch_id=?",
+                         (teacher_id, branch_id))
+    return row is not None
+
+
+async def teacher_registry_branches(db, teacher_id):
+    """O'qituvchi guruh olib boradigan barcha filiallar (faol guruhlar bo'yicha), har biri uchun
+    joriy amaldagi reyestr narxi (alohida belgilangan yoki umumiy narx) bilan birga."""
+    branches = await fetchall(db, "SELECT DISTINCT b.id, b.name FROM groups g JOIN branches b ON b.id=g.branch_id "
+                                  "WHERE g.teacher_id=? AND g.archived=0 ORDER BY b.name", (teacher_id,))
+    out = []
+    for b in branches:
+        rate = await teacher_registry_rate(db, teacher_id, b["id"])
+        out.append({"id": b["id"], "name": b["name"], "rate": rate})
+    return out
 
 
 async def registry_rows(db, teacher_id, month=None, branch_id=None):

@@ -85,9 +85,9 @@ async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, st
     if g["branch_id"]:
         brow = await db.fetchone("SELECT name FROM branches WHERE id=?", (g["branch_id"],))
         branch_name = brow["name"] if brow else None
-    trow = await db.fetchone("SELECT registry_rate FROM teachers WHERE tg_id=?", (g["teacher_id"],)) \
-        if g["teacher_id"] else None
-    reg_price = trow["registry_rate"] if trow else 0
+    reg_price = await D.teacher_registry_rate(db, g["teacher_id"], g["branch_id"]) if g["teacher_id"] else 0
+    reg_price_deliberate_zero = (not reg_price and g["teacher_id"] and
+                                 await D.teacher_registry_has_override(db, g["teacher_id"], g["branch_id"]))
     iso = day.isoformat()
     stmts, rows, absent_lines, counts, no_price = [], [], [], {k: 0 for k in STATUSES}, False
     notify_students = []  # (student_id, name, status) - ota-onaga xabar boradigan holatlar
@@ -100,7 +100,7 @@ async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, st
         present = STATUSES[st][2]
         counts[st] += 1
         rate = reg_price if (present and s["is_registry"]) else 0  # dars paytidagi stavka saqlanadi
-        if present and s["is_registry"] and not reg_price:
+        if present and s["is_registry"] and not reg_price and not reg_price_deliberate_zero:
             no_price = True
         stmts.append(("INSERT INTO attendance(group_id,day,student_id,present,rate,status) VALUES(?,?,?,?,?,?) "
                       "ON CONFLICT(group_id,day,student_id) DO UPDATE SET "

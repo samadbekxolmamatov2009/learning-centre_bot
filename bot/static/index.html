@@ -882,12 +882,13 @@ function viewHrHome() {
     <button class="gcard" data-act="hr-admin-add" style="border:1.5px dashed var(--line);background:transparent;margin-top:8px">
       <div class="t">➕ Yangi admin</div></button>
     ${r ? `<div class="sec">🏛 Reyestr sozlamasi</div>
-    <div class="gbox"><div class="hd">Reyestr o'quvchilar<span>${r.total} ta, yashirin ${r.hidden_count}</span></div>
-      <div class="sub" style="margin-top:6px">Yashirin o'quvchilar ro'yxat, davomat, qarzdor va hisobda ko'rinmaydi hamda hisoblanmaydi.</div>
+    <div class="sub" style="margin-bottom:6px">Har bir filial o'z yashirin rejimiga ega - bittasini yashirish/ochish boshqa filialga tegmaydi.</div>
+    ${r.branches.map(b => `<div class="gbox" style="margin-bottom:8px">
+      <div class="hd">${b.branch_name === 'Filialsiz' ? '🏳 ' : '🏢 '}${esc(b.branch_name)}<span>${b.total} ta, yashirin ${b.hidden_count}</span></div>
       <div class="actions2" style="grid-template-columns:1fr 1fr">
-        <button class="abtn" data-act="hr-reg" data-hide="1" ${r.hidden_mode ? 'disabled' : ''}>🙈 Hammasini yashirish</button>
-        <button class="abtn" data-act="hr-reg" data-hide="0" ${!r.hidden_mode ? 'disabled' : ''}>👁 Hammasini ochish</button>
-      </div></div>` : ''}
+        <button class="abtn" data-act="hr-reg" data-branch="${b.branch_id ?? ''}" data-hide="1" ${b.hidden_mode ? 'disabled' : ''}>🙈 Yashirish</button>
+        <button class="abtn" data-act="hr-reg" data-branch="${b.branch_id ?? ''}" data-hide="0" ${!b.hidden_mode ? 'disabled' : ''}>👁 Ochish</button>
+      </div></div>`).join('')}` : ''}
     <div class="sec">🏢 Filiallar</div>
     <div class="list">${h.branches.map(b => `<div class="srow-row" data-act="hr-branch-open" data-id="${b.id}">
         <div class="who"><div class="name">${esc(b.name)}</div><div class="meta">${b.groups} ta guruh</div></div>
@@ -918,8 +919,12 @@ function viewHrTeacherForm() {
       <input class="input" id="t_pvalue" type="number" inputmode="decimal" value="${f.pay_value === '' ? '' : f.pay_value}" placeholder="${f.pay_type === 'fixed' ? "masalan 1500000 (har oy shuncha, markaz boshlig'i kabi oylik olmasa - 0)" : "masalan 40 yoki 200000 (markaz boshlig'i kabi oylik olmasa - 0)"}"></div>
     ${f.pay_type === 'per_student' ? `<div class="field"><label>O'quvchi stavkaning 2 baravaridan kam to'laganda, necha % olinadi</label>
       <input class="input" id="t_lowpay" type="number" inputmode="numeric" value="${f.low_pay_percent === '' ? '' : f.low_pay_percent}" placeholder="masalan 40"></div>` : ''}
-    <div class="field"><label>Reyestr: bitta dars narxi (so'm)</label>
+    <div class="field"><label>Reyestr: bitta dars narxi (so'm) - umumiy/standart</label>
       <input class="input" id="t_reg" type="number" inputmode="numeric" value="${f.registry_rate || 0}" placeholder="0 - reyestr yo'q"></div>
+    ${isEdit && f.regBranches && f.regBranches.length ? `<div class="field"><label class="sub">Bu o'qituvchi quyidagi filiallarda ham guruh olib boradi -
+        har biri uchun alohida reyestr narxini belgilashingiz mumkin (masalan bitta filialdan pul olmasin desangiz, 0 qiling)</label></div>
+      ${f.regBranches.map(b => `<div class="field"><label>🏢 ${esc(b.name)} - reyestr dars narxi</label>
+        <input class="input" id="t_reg_b_${b.id}" type="number" inputmode="numeric" value="${b.rate}"></div>`).join('')}` : ''}
     ${S.hr.branches.length ? `<div class="field"><label>Filial</label>
       <select class="input" id="t_branch"><option value="">— tanlanmagan —</option>${S.hr.branches.map(b =>
         `<option value="${b.id}" ${b.id == f.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
@@ -1026,8 +1031,11 @@ function hrOpenTeacher(id) {
   const t = S.hr.teachers.find(x => x.id === id);
   if (!t) return;
   S.hr.tform = {mode:'edit', id, name:t.name, pay_type:t.pay_type, pay_value:t.pay_value,
-    registry_rate:t.registry_rate, low_pay_percent:t.low_pay_percent, branch_id:t.branch_id || ''};
+    registry_rate:t.registry_rate, low_pay_percent:t.low_pay_percent, branch_id:t.branch_id || '', regBranches:null};
   S.hr.toast = ''; S.hr.view = 'tform'; render();
+  api(`/api/teachers/${id}/registry-branches`).then(d => {
+    if (S.hr.tform && S.hr.tform.id === id) { S.hr.tform.regBranches = d.branches; render(); }
+  }).catch(() => {});
 }
 function hrNewTeacher() {
   S.hr.tform = {mode:'add', id:null, name:'', pay_type:'percent', pay_value:'', registry_rate:0, low_pay_percent:40, branch_id:''};
@@ -1048,6 +1056,14 @@ async function hrSaveTeacher() {
   if (isNaN(f.registry_rate) || f.registry_rate < 0) return alert('Reyestr narxi noto\'g\'ri.');
   if (f.pay_type === 'per_student' && (isNaN(f.low_pay_percent) || f.low_pay_percent < 0 || f.low_pay_percent > 100))
     return alert('Kam to\'lov foizi 0 dan 100 gacha bo\'lishi kerak.');
+  let branchRates = null;
+  if (f.regBranches && f.regBranches.length) {
+    branchRates = f.regBranches.map(b => {
+      const el = document.getElementById(`t_reg_b_${b.id}`);
+      return {branch: b.id, rate: el ? parseInt(el.value || '0', 10) : b.rate};
+    });
+    if (branchRates.some(r => isNaN(r.rate) || r.rate < 0)) return alert('Filial reyestr narxlari noto\'g\'ri.');
+  }
   let tid = f.id;
   if (f.mode === 'add') {
     tid = parseInt(document.getElementById('t_id').value, 10);
@@ -1063,6 +1079,9 @@ async function hrSaveTeacher() {
       await api(`/api/teachers/${tid}`, {method:'PATCH', body: JSON.stringify(
         {name:f.name, pay_type:f.pay_type, pay_value:f.pay_value, registry_rate:f.registry_rate,
          low_pay_percent:f.low_pay_percent, branch})});
+      if (branchRates) {
+        await api(`/api/teachers/${tid}/registry-branches`, {method:'PATCH', body: JSON.stringify({rates: branchRates})});
+      }
     }
     haptic('medium');
     await refreshStaff();
@@ -1127,9 +1146,9 @@ async function hrDeleteAdmin(aid) {
     render();
   } catch (e) { alert(e.message); }
 }
-async function hrToggleRegistry(hide) {
+async function hrToggleRegistry(hide, branch) {
   try {
-    await api('/api/registry', {method:'POST', body: JSON.stringify({hide})});
+    await api('/api/registry', {method:'POST', body: JSON.stringify({hide, branch})});
     haptic('medium');
     await refreshStaff();
     render();
@@ -2145,7 +2164,7 @@ document.addEventListener('click', e => {
   else if (act === 'hr-admin-open') hrOpenAdmin(id);
   else if (act === 'hr-admin-save') hrSaveAdmin();
   else if (act === 'hr-admin-del') hrDeleteAdmin(Number(t.dataset.id));
-  else if (act === 'hr-reg') hrToggleRegistry(t.dataset.hide === '1');
+  else if (act === 'hr-reg') hrToggleRegistry(t.dataset.hide === '1', t.dataset.branch || null);
   else if (act === 'hr-branch-add') hrNewBranch();
   else if (act === 'hr-branch-open') hrOpenBranch(id);
   else if (act === 'hr-branch-save') hrSaveBranch();
