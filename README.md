@@ -213,6 +213,10 @@ shuning uchun filial tahrirlash formasida ("🏢 Filiallar") **"Qarzdorlik qaysi
 maydoni bor - shu filial uchun alohida boshlanish oyi belgilanadi (bo'sh qoldirilsa, markazning
 umumiy sozlamasi ishlatiladi). Masalan dekabrdan boshlangan filialga "2026-12" qo'ysangiz, o'sha
 filialdagi o'quvchilar uchun noyabr oyi hech qachon qarzdorlik sifatida ko'rsatilmaydi.
+**O'quvchining o'zi qo'shilgan sanasi ham hisobga olinadi**: filial noyabrdan ishlayotgan bo'lsa ham,
+1-dekabrda qo'shilgan o'quvchi hech qachon noyabr uchun qarzdor hisoblanmaydi - faqat o'zi
+qo'shilgandan keyingi oylar uchun (bu avtomatik, hech qanday sozlash talab qilmaydi, hozirgi
+o'quvchilarga ham darhol qo'llaniladi).
 
 ## Qarzdorlarga to'lov eslatmasi (faqat direktor)
 Panel sahifasida (yuqorida) **"📢"** tugmasi — shu oydagi **barcha** qarzdor o'quvchilarning ulangan ota-onalariga
