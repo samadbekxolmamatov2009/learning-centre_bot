@@ -527,20 +527,31 @@ async def get_debt_floor_month(db, branch_id):
     return await get_setting(db, "qarzdorlik_boshlanish_oyi", DEBT_FLOOR_MONTH_DEFAULT)
 
 
+def _student_floor_month(branch_floor, joined_at):
+    """Filialning boshlanish oyi va o'quvchining o'zi qo'shilgan oyidan QAYSI BIRI KEYINROQ bo'lsa,
+    o'sha qo'llanadi - o'quvchi hali qo'shilmagan oylar uchun hech qachon qarzdor bo'lmasligi kerak
+    (masalan 1-dekabrda qo'shilgan o'quvchi noyabr uchun qarzdor bo'lmaydi, garchi filial noyabrdan
+    ishlagan bo'lsa ham)."""
+    joined_month = (joined_at or "")[:7]
+    if len(joined_month) == 7 and joined_month > branch_floor:
+        return joined_month
+    return branch_floor
+
+
 async def group_debt_months(db, group_id, month=None):
     """Guruhdagi har bir qarzdor o'quvchi uchun, joriy oydan orqaga qarab ketma-ket
     necha oydan beri to'lov kiritilmaganini hisoblaydi (masalan 2 - demak shu oy va
     undan oldingi oy ham to'lanmagan). Faqat kamida 1 oy qarzi bo'lganlar qaytariladi
-    (reyestr/muzlatilganlar hisobga kirmaydi, filialning (yoki umumiy) boshlanish oyidan
-    oldingi oylar ham hisobga kirmaydi). {student_id: oylar_soni}."""
+    (reyestr/muzlatilganlar hisobga kirmaydi, filialning (yoki umumiy) boshlanish oyidan HAM,
+    o'quvchining o'zi qo'shilgan oyidan oldingi oylar HAM hisobga kirmaydi). {student_id: oylar_soni}."""
     month = month or current_month()
     g = await fetchone(db, "SELECT branch_id FROM groups WHERE id=?", (group_id,))
-    floor_month = await get_debt_floor_month(db, g["branch_id"] if g else None)
-    studs = await fetchall(db, "SELECT id FROM students WHERE group_id=? AND hidden=0 "
+    branch_floor = await get_debt_floor_month(db, g["branch_id"] if g else None)
+    studs = await fetchall(db, "SELECT id, joined_at FROM students WHERE group_id=? AND hidden=0 "
                               "AND is_registry=0 AND frozen=0", (group_id,))
-    ids = [s["id"] for s in studs]
-    if not ids:
+    if not studs:
         return {}
+    ids = [s["id"] for s in studs]
     ph = ",".join("?" * len(ids))
     rows = await fetchall(db, f"SELECT DISTINCT student_id, month FROM payments "
                               f"WHERE student_id IN ({ph})", tuple(ids))
@@ -548,19 +559,21 @@ async def group_debt_months(db, group_id, month=None):
     for r in rows:
         paid_months.setdefault(r["student_id"], set()).add(r["month"])
     result = {}
-    for sid in ids:
-        count = _consecutive_unpaid(paid_months.get(sid, set()), month, floor_month)
+    for s in studs:
+        floor_month = _student_floor_month(branch_floor, s["joined_at"])
+        count = _consecutive_unpaid(paid_months.get(s["id"], set()), month, floor_month)
         if count >= 1:
-            result[sid] = count
+            result[s["id"]] = count
     return result
 
 
 async def student_debt_months(db, student_id, month=None):
     """Bitta o'quvchi uchun group_debt_months bilan bir xil hisob-kitob (yagona so'rov)."""
     month = month or current_month()
-    s = await fetchone(db, "SELECT g.branch_id FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=?",
-                       (student_id,))
-    floor_month = await get_debt_floor_month(db, s["branch_id"] if s else None)
+    s = await fetchone(db, "SELECT g.branch_id, s.joined_at FROM students s JOIN groups g ON g.id=s.group_id "
+                           "WHERE s.id=?", (student_id,))
+    branch_floor = await get_debt_floor_month(db, s["branch_id"] if s else None)
+    floor_month = _student_floor_month(branch_floor, s["joined_at"] if s else "")
     rows = await fetchall(db, "SELECT DISTINCT month FROM payments WHERE student_id=?", (student_id,))
     return _consecutive_unpaid({r["month"] for r in rows}, month, floor_month)
 
