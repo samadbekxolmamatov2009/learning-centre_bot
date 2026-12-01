@@ -554,7 +554,8 @@ async def api_students_post(request):
     except Exception:
         return bad("O'quvchi qo'shilgan sanani kiriting")
     is_reg = 1 if body.get("is_registry") else 0
-    hidden = 1 if (is_reg and await D.get_setting(db, "registry_hidden") == "1") else 0
+    g = await db.fetchone("SELECT branch_id FROM groups WHERE id=?", (gid,))
+    hidden = 1 if (is_reg and await D.registry_hidden_for_branch(db, g["branch_id"] if g else None)) else 0
     await db.execute("INSERT INTO students(first_name,last_name,grade,phone,is_registry,hidden,joined_at,group_id) "
                      "VALUES(?,?,?,?,?,?,?,?)", (first, last, grade, phone, is_reg, hidden, joined_at, gid))
     row = await db.fetchone("SELECT * FROM students WHERE id=(SELECT MAX(id) FROM students WHERE group_id=?)",
@@ -1612,6 +1613,48 @@ async def api_assistant_delete(request):
     return web.json_response({"ok": True})
 
 
+async def api_teacher_registry_branches_get(request):
+    """O'qituvchi guruh olib boradigan filiallar, har biri uchun amaldagi reyestr narxi bilan -
+    bitta o'qituvchi bir nechta filialda reyestr o'qitsa, har biriga alohida narx belgilash uchun."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        tid = int(request.match_info["tid"])
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    if not await db.fetchone("SELECT 1 FROM teachers WHERE tg_id=?", (tid,)):
+        return bad("Topilmadi", 404)
+    scope = await D.admin_branch_scope(db, uid, role)
+    branches = await D.teacher_registry_branches(db, tid)
+    if scope is not None:
+        branches = [b for b in branches if b["id"] == scope]
+    return web.json_response({"branches": branches})
+
+
+async def api_teacher_registry_branches_patch(request):
+    uid, role, _ = await auth(request)
+    if role != "director":
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        tid = int(request.match_info["tid"])
+        body = await request.json()
+        rates = body["rates"]
+        parsed = [(int(r["branch"]), int(r["rate"])) for r in rates]
+        assert all(rate >= 0 for _, rate in parsed)
+    except Exception:
+        return bad("Ma'lumotlar noto'g'ri")
+    if not await db.fetchone("SELECT 1 FROM teachers WHERE tg_id=?", (tid,)):
+        return bad("Topilmadi", 404)
+    await db.batch([
+        ("INSERT INTO teacher_branch_registry(teacher_id,branch_id,rate) VALUES(?,?,?) "
+         "ON CONFLICT(teacher_id,branch_id) DO UPDATE SET rate=excluded.rate", (tid, bid, rate))
+        for bid, rate in parsed])
+    return web.json_response({"ok": True})
+
+
 def admin_out(r):
     return {"id": r["tg_id"], "name": r["full_name"], "branch_id": r["branch_id"], "branch_name": r["branch_name"]}
 
@@ -1725,13 +1768,16 @@ async def api_orphan_students_delete(request):
 
 
 async def api_registry_get(request):
+    """Reyestr o'quvchilar soni/yashirinligi - filial bo'yicha alohida (har filial o'z yashirin
+    rejimiga ega, bittasini yashirish boshqasiga tegmaydi)."""
     uid, role, _ = await auth(request)
     if role != "director":
         return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
-    r = await db.fetchone("SELECT COUNT(*) n, COALESCE(SUM(hidden),0) h FROM students WHERE is_registry=1 AND archived=0")
-    hidden = await D.get_setting(db, "registry_hidden") == "1"
-    return web.json_response({"total": r["n"], "hidden_count": r["h"], "hidden_mode": hidden})
+    branches = await D.registry_branch_stats(db)
+    total = sum(b["total"] for b in branches)
+    hidden_count = sum(b["hidden_count"] for b in branches)
+    return web.json_response({"total": total, "hidden_count": hidden_count, "branches": branches})
 
 
 async def api_registry_post(request):
@@ -1742,11 +1788,11 @@ async def api_registry_post(request):
     try:
         body = await request.json()
         hide = bool(body["hide"])
+        bid = body.get("branch")
+        branch_id = int(bid) if bid not in (None, "", "none") else None
     except Exception:
         return bad("So'rov noto'g'ri")
-    await db.batch([("UPDATE students SET hidden=? WHERE is_registry=1 AND archived=0", (int(hide),)),
-                    ("INSERT INTO settings(key,value) VALUES('registry_hidden',?) "
-                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("1" if hide else "0",))])
+    await D.set_registry_hidden_branch(db, branch_id, hide)
     return web.json_response({"ok": True})
 
 
@@ -2069,6 +2115,8 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_delete("/api/teachers/{tid}", api_teacher_delete)
     app.router.add_get("/api/teachers/{tid}/assistants", api_assistants_get)
     app.router.add_post("/api/teachers/{tid}/assistants", api_assistant_post)
+    app.router.add_get("/api/teachers/{tid}/registry-branches", api_teacher_registry_branches_get)
+    app.router.add_patch("/api/teachers/{tid}/registry-branches", api_teacher_registry_branches_patch)
     app.router.add_delete("/api/assistants/{aid}", api_assistant_delete)
     app.router.add_get("/api/admins", api_admins)
     app.router.add_post("/api/admins", api_admin_post)

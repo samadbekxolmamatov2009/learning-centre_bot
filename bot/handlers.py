@@ -770,7 +770,9 @@ async def s_group(c: CallbackQuery, db, state: FSMContext):
     if not await can_access_group(db, c.from_user.id, int(c.data[3:])):
         return await c.answer("Bu sizning guruhingiz emas", show_alert=True)
     reg = d.get("is_registry", 0)
-    hidden = 1 if (reg and await D.get_setting(db, "registry_hidden") == "1") else 0
+    gid_new = int(c.data[3:])
+    g = await db.fetchone("SELECT branch_id FROM groups WHERE id=?", (gid_new,))
+    hidden = 1 if (reg and await D.registry_hidden_for_branch(db, g["branch_id"] if g else None)) else 0
     await db.execute("INSERT INTO students(first_name,last_name,grade,phone,is_registry,hidden,joined_at,group_id) "
                      "VALUES(?,?,?,?,?,?,?,?)",
                      (d["first"], d["last"], d["grade"], d.get("phone", ""), reg, hidden,

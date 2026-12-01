@@ -263,6 +263,16 @@ tarix sifatida saqlanib qolgan bo'lsa — bunday to'lovlarning qaysi filialga te
 shuning uchun **aniq bitta filial tanlanganda** ular hisobga kirmaydi ("🏢 Barchasi"da esa to'liq hisoblanadi).
 Bunday holatda Panelda sariq ogohlantirish chiqib, qancha summa va nega ko'rinmayotgani tushuntiriladi.
 
+## Reyestr narxi filial bo'yicha alohida
+Ba'zi o'qituvchilar bir nechta filialda ham reyestr guruh olib boradi, lekin bitta filialdan boshqasidan farqli
+summa olishi (yoki umuman pul olmasligi) kerak bo'ladi. Shu sababli, o'qituvchi tahrirlash ekranida (Mini App'da
+Xodimlar bo'limi, chatda "✏️ O'qituvchini tahrirlash") umumiy/standart reyestr narxi bilan bir qatorda,
+**o'qituvchi guruh olib boradigan har bir filial uchun alohida narx maydoni** chiqadi (faqat o'qituvchida 2+
+filialda guruh bo'lsa ko'rinadi). Bitta filial uchun alohida narx belgilansa, o'sha filialdagi reyestr
+o'quvchilar uchun davomat olinganda **shu narx** ishlatiladi (umumiy narx emas) — masalan bitta filialdan pul
+olmasin desangiz, shu filial qatoriga 0 kiritasiz. Narx kiritilmagan filiallar uchun umumiy/standart narx
+ishlatilaveradi. Direktor bu narxlarni o'zgartira oladi, admin esa (o'z filiali doirasida) faqat ko'ra oladi.
+
 ## Sertifikatlar
 Pastki **"🎓 Sertifikat"** tab (hamma rollar). Guruhni tanlab, o'quvchini oching — har bir fan bo'yicha
 (Matematika, Fizika, Kimyo, Biologiya, Ona tili va adabiyot, Ingliz tili, Rus tili, Tarix, Geografiya, Informatika)

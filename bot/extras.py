@@ -618,40 +618,37 @@ async def rx_group(c: CallbackQuery, db):
 
 @router.callback_query(F.data.startswith("rxs:"), STAFF)
 async def rx_toggle(c: CallbackQuery, db):
-    s = await db.fetchone("SELECT * FROM students WHERE id=?", (int(c.data[4:]),))
+    s = await db.fetchone("SELECT s.*, g.branch_id FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=?",
+                          (int(c.data[4:]),))
     if not s:
         return await c.answer("Topilmadi", show_alert=True)
     if s["is_registry"]:
         await db.execute("UPDATE students SET is_registry=0, hidden=0 WHERE id=?", (s["id"],))
         txt = "oddiy o'quvchi qilindi"
     else:
-        hidden = 1 if await D.get_setting(db, "registry_hidden") == "1" else 0
+        hidden = 1 if await D.registry_hidden_for_branch(db, s["branch_id"]) else 0
         await db.execute("UPDATE students SET is_registry=1, hidden=? WHERE id=?", (hidden, s["id"]))
         txt = "reyestr qilindi" + (" (hozir yashirin)" if hidden else "")
     await c.message.answer(f"✅ {s['last_name']} {s['first_name']} {txt}.")
     await c.answer()
 
 
-# ---------------- Reyestr o'quvchilarni yashirish / ochish (faqat direktor) ----------------
-async def _reg_stats(db):
-    r = await db.fetchone("SELECT COUNT(*) n, COALESCE(SUM(hidden),0) h FROM students WHERE is_registry=1")
-    return r["n"], r["h"]
-
-
+# ---------------- Reyestr o'quvchilarni yashirish / ochish (faqat direktor, filial bo'yicha alohida) ----------------
 async def _reg_panel(db):
-    n, h = await _reg_stats(db)
-    mode = await D.get_setting(db, "registry_hidden") == "1"
-    mode_txt = ("YOQILGAN (yangi qo'shiladigan reyestr o'quvchilar ham yashirin bo'ladi)" if mode
-                else "o'chirilgan")
-    text = (f"🏛 Reyestr o'quvchilar: {n} ta (ochiq {n - h}, yashirin {h})\n"
-            f"Yashirin rejim: {mode_txt}\n\n"
-            "Yashirin o'quvchilar ro'yxatlarda, davomatda, qarzdorlarda va hisobda ko'rinmaydi va hisoblanmaydi. "
+    branches = await D.registry_branch_stats(db)
+    text = "🏛 Reyestr o'quvchilar (har bir filial o'z yashirin rejimiga ega):\n\n"
+    kb_rows = []
+    for b in branches:
+        mode_txt = "YOQILGAN" if b["hidden_mode"] else "o'chirilgan"
+        text += (f"{'🏳' if b['branch_id'] is None else '🏢'} {b['branch_name']}: {b['total']} ta "
+                f"(ochiq {b['total'] - b['hidden_count']}, yashirin {b['hidden_count']}) - yashirin rejim: {mode_txt}\n")
+        bid_s = str(b["branch_id"]) if b["branch_id"] is not None else "none"
+        kb_rows.append([InlineKeyboardButton(text=f"🙈 {b['branch_name']}: yashirish", callback_data=f"rh:hide:{bid_s}"),
+                        InlineKeyboardButton(text=f"👁 {b['branch_name']}: ochish", callback_data=f"rh:show:{bid_s}")])
+    text += ("\nYashirin o'quvchilar ro'yxatlarda, davomatda, qarzdorlarda va hisobda ko'rinmaydi va hisoblanmaydi. "
             "Ochilgan kundan boshlab davomatga kiradi va hisoblanadi.")
-    kb_ = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🙈 Hammasini yashirish", callback_data="rh:hide")],
-        [InlineKeyboardButton(text="👁 Hammasini ochish", callback_data="rh:show")],
-        [InlineKeyboardButton(text="📋 Yashirinlar ro'yxati", callback_data="rh:list")]])
-    return text, kb_
+    kb_rows.append([InlineKeyboardButton(text="📋 Yashirinlar ro'yxati", callback_data="rh:list")])
+    return text, InlineKeyboardMarkup(inline_keyboard=kb_rows)
 
 
 @router.message(F.text == "👁 Reyestr yashirish/ochish", DIRECTOR)
@@ -660,15 +657,14 @@ async def rh_start(m: Message, db):
     await m.answer(text, reply_markup=kb_)
 
 
-@router.callback_query(F.data.in_({"rh:hide", "rh:show"}), DIRECTOR)
+@router.callback_query(F.data.startswith("rh:hide:") | F.data.startswith("rh:show:"), DIRECTOR)
 async def rh_toggle(c: CallbackQuery, db):
-    hide = c.data == "rh:hide"
-    await db.batch([("UPDATE students SET hidden=? WHERE is_registry=1", (int(hide),)),
-                    ("INSERT INTO settings(key,value) VALUES('registry_hidden',?) "
-                     "ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("1" if hide else "0",))])
+    _, mode, bid_s = c.data.split(":")
+    hide = mode == "hide"
+    branch_id = None if bid_s == "none" else int(bid_s)
+    await D.set_registry_hidden_branch(db, branch_id, hide)
     text, kb_ = await _reg_panel(db)
-    await c.message.edit_text(("🙈 Hammasi yashirildi.\n\n" if hide else "👁 Hammasi ochildi.\n\n") + text,
-                              reply_markup=kb_)
+    await c.message.edit_text(("🙈 Yashirildi.\n\n" if hide else "👁 Ochildi.\n\n") + text, reply_markup=kb_)
     await c.answer()
 
 
@@ -686,7 +682,7 @@ async def rh_list(c: CallbackQuery, db):
 
 # ---------------- O'qituvchi ma'lumotlarini tahrirlash (faqat direktor) ----------------
 class EditTeacher(StatesGroup):
-    name = State(); value = State(); reg = State(); lowpay = State()
+    name = State(); value = State(); reg = State(); lowpay = State(); regbranch = State()
 
 
 async def _teacher_card(db, tid):
@@ -698,12 +694,19 @@ async def _teacher_card(db, tid):
            f"{money(t['pay_value'])} / oy (aniq oylik)" if t["pay_type"] == "fixed" else
            f"{money(t['pay_value'])} / o'quvchi ({money(t['pay_value'] * D.LOW_PAY_MULT)} gacha to'lasa to'lovning "
            f"{t['low_pay_percent']}%)")
+    branches = await D.teacher_registry_branches(db, tid)
     text = (f"👨‍🏫 {t['full_name']} (ID {tid})\n💼 Oylik: {how}\n"
-            f"🏛 Reyestr, bitta dars: {money(t['registry_rate']) if t['registry_rate'] else 'kiritilmagan'}")
+            f"🏛 Reyestr, bitta dars (umumiy/standart): {money(t['registry_rate']) if t['registry_rate'] else 'kiritilmagan'}")
+    if branches:
+        text += "\n\nFilial bo'yicha alohida narxlar (agar belgilangan bo'lsa, umumiy narx o'rniga shu qo'llanadi):\n"
+        text += "\n".join(f"🏢 {b['name']}: {money(b['rate']) if b['rate'] else '0 (pul olmaydi)'}" for b in branches)
     kb_rows = [
         [InlineKeyboardButton(text="👤 Ismni o'zgartirish", callback_data=f"etn:{tid}")],
         [InlineKeyboardButton(text="💼 Oylik turi / qiymati", callback_data=f"etp:{tid}")],
-        [InlineKeyboardButton(text="🏛 Reyestr dars narxi", callback_data=f"etr:{tid}")]]
+        [InlineKeyboardButton(text="🏛 Reyestr dars narxi (umumiy)", callback_data=f"etr:{tid}")]]
+    for b in branches:
+        kb_rows.append([InlineKeyboardButton(text=f"🏢 {b['name']} uchun reyestr narxi",
+                                             callback_data=f"etrb:{tid}:{b['id']}")])
     if t["pay_type"] == "per_student":
         kb_rows.append([InlineKeyboardButton(text="📉 Kam to'laganda olinadigan foiz", callback_data=f"etlp:{tid}")])
     kb_ = InlineKeyboardMarkup(inline_keyboard=kb_rows)
@@ -812,6 +815,35 @@ async def et_reg_save(m: Message, db, state: FSMContext):
     await db.execute("UPDATE teachers SET registry_rate=? WHERE tg_id=?", (v, tid))
     await state.clear()
     text, kb_ = await _teacher_card(db, tid)
+    await m.answer("✅ Saqlandi. Yangi narx faqat keyingi darslarga ta'sir qiladi.\n" + text, reply_markup=kb_)
+
+
+@router.callback_query(F.data.startswith("etrb:"), DIRECTOR)
+async def et_regbranch(c: CallbackQuery, db, state: FSMContext):
+    _, tid, bid = c.data.split(":")
+    b = await db.fetchone("SELECT name FROM branches WHERE id=?", (bid,))
+    if not b:
+        return await c.answer("Topilmadi", show_alert=True)
+    await state.set_state(EditTeacher.regbranch)
+    await state.update_data(tid=int(tid), branch_id=int(bid))
+    await c.message.answer(f"🏢 {b['name']} filialida reyestr o'quvchi bitta darsga kelganda o'qituvchi "
+                           f"oladigan summa (so'm). Bu filialdan pul olmasin desangiz, 0 kiriting:")
+    await c.answer()
+
+
+@router.message(EditTeacher.regbranch)
+async def et_regbranch_save(m: Message, db, state: FSMContext):
+    try:
+        v = int((m.text or "").replace(" ", ""))
+        assert v >= 0
+    except Exception:
+        return await m.answer("0 yoki musbat butun son kiriting.")
+    d = await state.get_data()
+    await db.execute("INSERT INTO teacher_branch_registry(teacher_id,branch_id,rate) VALUES(?,?,?) "
+                     "ON CONFLICT(teacher_id,branch_id) DO UPDATE SET rate=excluded.rate",
+                     (d["tid"], d["branch_id"], v))
+    await state.clear()
+    text, kb_ = await _teacher_card(db, d["tid"])
     await m.answer("✅ Saqlandi. Yangi narx faqat keyingi darslarga ta'sir qiladi.\n" + text, reply_markup=kb_)
 
 
