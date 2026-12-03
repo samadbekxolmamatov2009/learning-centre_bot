@@ -85,7 +85,6 @@ CREATE TABLE IF NOT EXISTS leads(
     lost_reason TEXT NOT NULL DEFAULT '', trial_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, decided_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
-CREATE INDEX IF NOT EXISTS idx_leads_group ON leads(group_id);
 CREATE TABLE IF NOT EXISTS lead_attendance(
     id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL,
     day TEXT NOT NULL, lead_id INTEGER NOT NULL, present INTEGER NOT NULL,
@@ -191,7 +190,7 @@ class Database:
             await self.execute("ALTER TABLE leads ADD COLUMN trial_at TEXT")
         if "group_id" not in lcols:
             await self.execute("ALTER TABLE leads ADD COLUMN group_id INTEGER")
-            await self.execute("CREATE INDEX IF NOT EXISTS idx_leads_group ON leads(group_id)")
+        await self.execute("CREATE INDEX IF NOT EXISTS idx_leads_group ON leads(group_id)")
         if "rate" not in acols:
             await self.execute("ALTER TABLE attendance ADD COLUMN rate INTEGER NOT NULL DEFAULT 0")
         if "phone" not in cols:  # eski bazani yangilash
