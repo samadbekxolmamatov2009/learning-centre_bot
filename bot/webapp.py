@@ -318,11 +318,26 @@ def student_out(s, gname=None, paid=None, debt_months=0, last_month_paid=0):
             "group_name": gname or s.get("gname"), "hidden": bool(s["hidden"]), "frozen": bool(s["frozen"]),
             "joined_at": s["joined_at"], "paid": paid, "debt_months": debt_months,
             "last_month_paid": last_month_paid if not paid else 0,
-            "parent_linked": bool(s.get("parent_count", 0))}
+            "parent_linked": bool(s.get("parent_count", 0)),
+            "created_by_name": s.get("created_by_name") or "", "created_by_role": s.get("created_by_role") or ""}
 
 
 PARENT_COUNT_SQL = "(SELECT COUNT(*) FROM parent_links pl WHERE pl.student_id = s.id) AS parent_count"
 PARENT_COUNT_SQL_PLAIN = "(SELECT COUNT(*) FROM parent_links pl WHERE pl.student_id = students.id) AS parent_count"
+
+ROLE_LABELS = {"teacher": "o'qituvchi", "admin": "admin", "director": "direktor"}
+
+
+async def _notify_student_action(db, bot, branch_id, text):
+    """O'qituvchi o'quvchi ustida harakat qilganda (qo'shish/o'zgartirish) shu filial adminiga va
+    direktorga xabar yuboradi, u o'qituvchi ekanligini bilsin."""
+    if not bot:
+        return
+    for tg_id in await D.branch_staff_tg_ids(db, branch_id):
+        try:
+            await bot.send_message(tg_id, text, parse_mode="HTML")
+        except Exception:
+            log.warning("O'quvchi harakati haqida xabar yuborilmadi: %s", tg_id, exc_info=True)
 
 
 def clean_text(v, maxlen=60):
@@ -561,7 +576,7 @@ async def api_students_get(request):
 
 
 async def api_students_post(request):
-    uid, role, _ = await auth(request)
+    uid, role, full_name = await auth(request)
     db = request.app["db"]
     try:
         body = await request.json()
@@ -585,12 +600,18 @@ async def api_students_post(request):
     except Exception:
         return bad("O'quvchi qo'shilgan sanani kiriting")
     is_reg = 1 if body.get("is_registry") else 0
-    g = await db.fetchone("SELECT branch_id FROM groups WHERE id=?", (gid,))
+    g = await db.fetchone("SELECT branch_id, name FROM groups WHERE id=?", (gid,))
     hidden = 1 if (is_reg and await D.registry_hidden_for_branch(db, g["branch_id"] if g else None)) else 0
-    await db.execute("INSERT INTO students(first_name,last_name,grade,phone,is_registry,hidden,joined_at,group_id) "
-                     "VALUES(?,?,?,?,?,?,?,?)", (first, last, grade, phone, is_reg, hidden, joined_at, gid))
+    await db.execute("INSERT INTO students(first_name,last_name,grade,phone,is_registry,hidden,joined_at,"
+                     "created_by_name,created_by_role,group_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                     (first, last, grade, phone, is_reg, hidden, joined_at, full_name, role, gid))
     row = await db.fetchone("SELECT * FROM students WHERE id=(SELECT MAX(id) FROM students WHERE group_id=?)",
                             (gid,))
+    if role == "teacher":
+        text = (f"👤 <b>Yangi o'quvchi</b>\n{html.escape(last)} {html.escape(first)} — "
+               f"\"{html.escape(g['name'] if g else '-')}\" guruhiga qo'shildi.\n"
+               f"Qo'shdi: {html.escape(full_name)} (o'qituvchi)")
+        await _notify_student_action(db, request.app.get("bot"), g["branch_id"] if g else None, text)
     return web.json_response({"ok": True, "student": student_out(row)})
 
 
@@ -602,7 +623,7 @@ async def _student_access(db, uid, role, sid):
 
 
 async def api_student_patch(request):
-    uid, role, _ = await auth(request)
+    uid, role, full_name = await auth(request)
     db = request.app["db"]
     try:
         sid = int(request.match_info["sid"])
@@ -612,42 +633,53 @@ async def api_student_patch(request):
     s = await _student_access(db, uid, role, sid)
     if not s:
         return bad("Topilmadi yoki ruxsat yo'q", 404)
-    sets, args = [], []
+    sets, args, changed = [], [], []
+    new_gname = None
     if "last" in body:
         v = clean_text(body["last"])
         if len(v) < 2:
             return bad("Familiya qisqa")
-        sets.append("last_name=?"); args.append(v)
+        sets.append("last_name=?"); args.append(v); changed.append("familiya")
     if "first" in body:
         v = clean_text(body["first"])
         if len(v) < 2:
             return bad("Ism qisqa")
-        sets.append("first_name=?"); args.append(v)
+        sets.append("first_name=?"); args.append(v); changed.append("ism")
     if "grade" in body:
-        sets.append("grade=?"); args.append(clean_text(body["grade"], 20) or "-")
+        sets.append("grade=?"); args.append(clean_text(body["grade"], 20) or "-"); changed.append("sinf")
     if "phone" in body:
         phone = normalize_phone(body["phone"] or "")
         if phone is None:
             return bad("Telefon raqami noto'g'ri")
-        sets.append("phone=?"); args.append(phone)
+        sets.append("phone=?"); args.append(phone); changed.append("telefon")
     if "group" in body:
         new_gid = int(body["group"])
         if not await can_access(db, uid, role, new_gid):
             return bad("Yangi guruhga ruxsat yo'q", 403)
-        if not await db.fetchone("SELECT 1 FROM groups WHERE id=? AND archived=0", (new_gid,)):
+        new_g = await db.fetchone("SELECT name FROM groups WHERE id=? AND archived=0", (new_gid,))
+        if not new_g:
             return bad("Bu guruh arxivlangan, o'quvchi ko'chirib bo'lmaydi")
+        new_gname = new_g["name"]
         sets.append("group_id=?"); args.append(new_gid)
+        changed.append(f"guruh (→ {new_gname})")
         await db.execute("UPDATE payments SET group_id=? WHERE student_id=? AND month=?",
                          (new_gid, sid, D.current_month()))
     if "is_registry" in body and role in ("admin", "director"):
-        sets.append("is_registry=?"); args.append(1 if body["is_registry"] else 0)
+        sets.append("is_registry=?"); args.append(1 if body["is_registry"] else 0); changed.append("reyestr holati")
     if "frozen" in body:
-        sets.append("frozen=?"); args.append(1 if body["frozen"] else 0)
+        sets.append("frozen=?"); args.append(1 if body["frozen"] else 0); changed.append("muzlatish holati")
     if not sets:
         return bad("O'zgartiriladigan narsa yo'q")
     args.append(sid)
     await db.execute(f"UPDATE students SET {', '.join(sets)} WHERE id=?", tuple(args))
     row = await db.fetchone(f"SELECT *, {PARENT_COUNT_SQL_PLAIN} FROM students WHERE id=?", (sid,))
+    if role == "teacher" and changed:
+        g = await db.fetchone("SELECT branch_id FROM groups WHERE id=?", (row["group_id"],))
+        text = (f"✏️ <b>O'quvchi ma'lumoti o'zgartirildi</b>\n"
+               f"{html.escape(row['last_name'])} {html.escape(row['first_name'])}\n"
+               f"O'zgardi: {html.escape(', '.join(changed))}\n"
+               f"O'zgartirdi: {html.escape(full_name)} (o'qituvchi)")
+        await _notify_student_action(db, request.app.get("bot"), g["branch_id"] if g else None, text)
     return web.json_response({"ok": True, "student": student_out(row)})
 
 
