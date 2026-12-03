@@ -469,6 +469,7 @@ async function loadStudentsTab() {
   } catch (e) { fail(e); }
 }
 function groupName(id) { const g = S.stu.groups.find(x => x.id === id); return g ? g.name : ''; }
+function roleLabel(r) { return {teacher: "o'qituvchi", admin: 'admin', director: 'direktor'}[r] || r; }
 
 function emptyForm(mode, groupId) {
   return {mode, id:null, last:'', first:'', grade:'', phone:'', group: groupId || '', is_registry:false,
@@ -1298,6 +1299,7 @@ function viewStuDetail() {
       <div class="ln">🏫 <b>${esc(s.grade)}-sinf</b> · 📚 <b>${esc(s.group_name || groupName(s.group))}</b></div>
       <div class="ln">${s.phone ? `📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : '📞 raqam kiritilmagan'}</div>
       ${s.joined_at ? `<div class="ln">📅 Qo'shilgan: ${esc(s.joined_at)}</div>` : ''}
+      ${s.created_by_name ? `<div class="ln">➕ Qo'shdi: ${esc(s.created_by_name)}${s.created_by_role ? ' (' + esc(roleLabel(s.created_by_role)) + ')' : ''}</div>` : ''}
       <div class="ln" style="margin-top:10px">${payBadge(s)}
         <span class="pay-badge ${s.parent_linked ? 'ok' : 'no'}" style="margin-left:6px">
           ${s.parent_linked ? '👪✅ Ota-ona ulangan' : '👪❌ Ota-ona ulanmagan'}</span></div>

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS students(
     hidden INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
     has_189 INTEGER NOT NULL DEFAULT 0, frozen INTEGER NOT NULL DEFAULT 0,
     joined_at TEXT NOT NULL DEFAULT '',
+    created_by_name TEXT NOT NULL DEFAULT '', created_by_role TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL REFERENCES groups(id));
 CREATE TABLE IF NOT EXISTS payments(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -163,7 +164,8 @@ class Database:
                 ("CREATE INDEX IF NOT EXISTS idx_payments_student_month ON payments(student_id, month)", ()),
                 ("CREATE INDEX IF NOT EXISTS idx_payments_group_month ON payments(group_id, month)", ())])
         for col, ddl in (("is_registry", "INTEGER NOT NULL DEFAULT 0"), ("reg_rate", "INTEGER NOT NULL DEFAULT 0"),
-                         ("hidden", "INTEGER NOT NULL DEFAULT 0")):
+                         ("hidden", "INTEGER NOT NULL DEFAULT 0"), ("created_by_name", "TEXT NOT NULL DEFAULT ''"),
+                         ("created_by_role", "TEXT NOT NULL DEFAULT ''")):
             if col not in cols:
                 await self.execute(f"ALTER TABLE students ADD COLUMN {col} {ddl}")
         tcols = [r["name"] for r in await self.fetchall("PRAGMA table_info(teachers)")]
@@ -486,6 +488,14 @@ async def admin_branch_scope(db, uid, role):
         return None
     row = await fetchone(db, "SELECT branch_id FROM users WHERE tg_id=?", (uid,))
     return row["branch_id"] if row else None
+
+
+async def branch_staff_tg_ids(db, branch_id):
+    """O'qituvchi o'quvchi ustida harakat qilganda xabar ketishi kerak bo'lgan xodimlar:
+    shu filialga biriktirilgan (yoki filialga biriktirilmagan, hammasini ko'radigan) adminlar + direktor(lar)."""
+    rows = await fetchall(db, "SELECT tg_id FROM users WHERE role='director' OR "
+                              "(role='admin' AND (branch_id=? OR branch_id IS NULL))", (branch_id,))
+    return [r["tg_id"] for r in rows]
 
 
 async def group_students(db, group_id, month=None):

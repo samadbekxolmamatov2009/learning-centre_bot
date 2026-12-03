@@ -251,6 +251,16 @@ tugmasi yoki sanani qo'lda yozish (masalan 24.11.2026) orqali kiritiladi. **Bu q
 o'quvchilarga tegishli** - bazada avvaldan mavjud, telefon raqami yoki sanasi kiritilmagan o'quvchilar
 o'zgarishsiz qoladi va ularni tahrirlashda bu maydonlar majburiy emas.
 
+## O'qituvchi o'quvchi ustida harakat qilganda admin/direktorga xabar
+O'qituvchi Mini App orqali o'quvchi **qo'shsa** yoki uning ma'lumotlarini (ism, familiya, sinf, telefon, guruh)
+**o'zgartirsa**, o'quvchining filialiga biriktirilgan admin(lar)ga va direktorga Telegram orqali darhol xabar
+ketadi - o'quvchi ismi, qaysi guruhga qo'shilgani/qanday o'zgargani va qaysi o'qituvchi tomonidan bajarilgani
+ko'rsatiladi. Admin yoki direktorning o'zi bajargan harakatlar uchun xabar yuborilmaydi (ular allaqachon xabardor).
+Har bir o'quvchi profilida **"➕ Qo'shdi: <ism> (o'qituvchi/admin/direktor)"** qatori ham ko'rsatiladi - lekin bu
+faqat shu funksiya qo'shilgandan keyin **yangi qo'shiladigan** o'quvchilar uchun ishlaydi; bazada avvaldan mavjud
+bo'lgan o'quvchilar uchun bu ma'lumot hech qachon saqlanmagan edi, shuning uchun ularni tahrirlash ham bu qatorni
+paydo qilmaydi - faqat o'zgartirilgani haqida admin/direktorga xabar ketadi.
+
 ## O'quvchini muzlatish (tanaffusga chiqarish)
 Ba'zi o'quvchilar orada ikki-uch oylab tanaffus qilib, keyin yana kelishni davom ettirishadi. Bunday o'quvchini
 butunlay o'chirib tashlamasdan, **"❄️ Muzlatish"** qilish mumkin (o'quvchi kartochkasida, "✏️ Tahrirlash" tugmasi
