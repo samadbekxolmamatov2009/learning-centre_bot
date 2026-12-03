@@ -146,6 +146,13 @@ oylar bo'yicha ham (oxirgi 6 oy) ko'rish mumkin. Avval direktor faqat barcha o'q
 summasini (Panelda "O'qituvchilar oyligi" KPI) yoki Excel hisobotdagi jami raqamlarni ko'rar edi, endi har
 bir o'qituvchining alohida tafsilotini ham to'g'ridan-to'g'ri Mini App'da ko'rish mumkin.
 
+## Oylik ekranida qarzdor sonini bosib, o'sha oyning ro'yxatini ko'rish
+"💰 Oylik" bo'limida oy tanlanganda (masalan o'tgan oy, noyabr), har bir guruh qutisidagi **"Qarzdor"**
+ko'rsatkichi endi bosiladigan - bosilsa, "O'quvchilar" bo'limiga o'tib, aynan o'sha tanlangan oy uchun
+qarzdor bo'lgan o'quvchilar ro'yxati ochiladi (joriy, masalan dekabr, oyi uchun emas). Ro'yxat tepasida
+qaysi oy ko'rsatilayotgani ("📅 2026-11 oyi ma'lumotlari ko'rsatilmoqda") alohida belgilanadi, chalkashlik
+bo'lmasligi uchun. Avval bu raqam faqat ko'rsatish uchun edi, bosilmas edi.
+
 ## O'qituvchiga avans berish (admin, direktor)
 Ba'zi o'qituvchilar oyligidan oldin avans olib turishadi - buni tizimga kiritib, keyin oyligi hisoblanganda
 avtomatik ayirib ko'rsatish mumkin. **Avans qaysi oyga kiritilsa, o'sha oyning oyligidan ayiriladi** (masalan
