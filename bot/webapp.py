@@ -536,12 +536,13 @@ async def api_students_get(request):
         gid = int(gid)
         if not await can_access(db, uid, role, gid):
             return bad("Bu sizning guruhingiz emas", 403)
-        studs = await D.group_students(db, gid)
+        month = clean_text(request.query.get("month"), 7) or D.current_month()
+        studs = await D.group_students(db, gid, month)
         g = await db.fetchone("SELECT name FROM groups WHERE id=?", (gid,))
-        debt_months = await D.group_debt_months(db, gid)
-        last_month_paid = await D.group_last_month_paid(db, gid)
+        debt_months = await D.group_debt_months(db, gid, month)
+        last_month_paid = await D.group_last_month_paid(db, gid, month)
         leads = await D.group_trial_leads(db, gid)
-        return web.json_response({"students": [
+        return web.json_response({"month": month, "students": [
             student_out(s, g["name"], bool(s["paid"]), debt_months.get(s["id"], 0),
                         last_month_paid.get(s["id"], 0))
             for s in studs],
@@ -810,7 +811,7 @@ async def api_salary(request):
         att = await db.fetchone("SELECT COALESCE(SUM(present),0) p, COUNT(*) n FROM attendance "
                                 "WHERE group_id=? AND day LIKE ?", (g["id"], month + "-%"))
         groups_out.append({
-            "name": g["name"], "income": income, "paid": paid, "students": len(studs),
+            "id": g["id"], "name": g["name"], "income": income, "paid": paid, "students": len(studs),
             "debtors": debtors, "frozen": frozen_cnt,
             "att": round(att["p"] * 100 / att["n"]) if att["n"] else None})
 

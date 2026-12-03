@@ -158,7 +158,7 @@ const ST = {
 const CYCLE = ['present','absent','late','excused'];
 const WD = ['Ya','Du','Se','Ch','Pa','Ju','Sh'];
 const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, dashMonth:null, q:'', open:new Set(), busy:false,
-  stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], leads:[], searching:false, searchResults:null, q:'', debtOnly:false,
+  stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], leads:[], searching:false, searchResults:null, q:'', debtOnly:false, month:null,
        group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, payMonth:'', moveOpen:false, moveTo:'',
        payHistOpen:false, payHistory:null, parentOpen:false, parentLink:null, parentLoading:false, parentCopied:false,
        examHistOpen:false, examHistory:null,
@@ -248,6 +248,11 @@ function viewNotif() {
             <div class="meta">${esc(it.text)}</div></div>${clickable ? '<span class="sub">▸</span>' : ''}</div>`;
       }).join('')}</div>`
       : `<div class="empty" style="padding:48px 8px"><div style="font-size:48px">✅</div>Hammasi joyida</div>`}`;
+}
+function salaryGroupDebtGo(gid, month) {
+  S.tab = 'stu'; S.view = 'stu'; S.stu.debtOnly = true;
+  if (!S.stu.groups.length) loadStudentsTab().then(() => openStuGroup(gid, month));
+  else openStuGroup(gid, month);
 }
 function notifGo(i) {
   const it = (S.notif.items || [])[i];
@@ -688,7 +693,9 @@ function viewSalary() {
       <div class="strip">${chips}</div>
       <div class="sec">Guruhlar</div>
       ${d.groups.map(g => { const dp = g.students ? Math.round(g.debtors * 100 / g.students) : 0;
-        return `<div class="gbox"><div class="hd">${esc(g.name)}<span>${short(g.income)}</span></div>
+        const clickable = g.debtors > 0;
+        return `<div class="gbox" ${clickable ? `data-act="sal-group-debt" data-id="${g.id}" data-month="${esc(d.month)}" style="cursor:pointer"` : ''}>
+        <div class="hd">${esc(g.name)}<span>${short(g.income)}</span></div>
         <div class="sub" style="margin-top:2px">${g.students} o'quvchi · to'lagan ${g.paid} ta${g.frozen ? ` · ❄️ ${g.frozen} ta` : ''}</div>
         ${pctBar('Qarzdor', dp, 'var(--no)', g.debtors + ' ta')}
         ${pctBar('Davomat', g.att, 'var(--ok)', g.att === null ? '—' : g.att + '%')}</div>`; }).join('')
@@ -714,7 +721,9 @@ function viewSalary() {
     ${best}
     <div class="sec">Guruhlar</div>
     ${gs.map(g => { const dp = g.students ? Math.round(g.debtors * 100 / g.students) : 0;
-      return `<div class="gbox"><div class="hd">${esc(g.name)}<span>${short(g.income)}</span></div>
+      const clickable = g.debtors > 0;
+      return `<div class="gbox" ${clickable ? `data-act="sal-group-debt" data-id="${g.id}" data-month="${esc(d.month)}" style="cursor:pointer"` : ''}>
+      <div class="hd">${esc(g.name)}<span>${short(g.income)}</span></div>
       <div class="sub" style="margin-top:2px">${g.students} o'quvchi · to'lagan ${g.paid} ta</div>
       ${pctBar('Qarzdor', dp, 'var(--no)', g.debtors + ' ta')}
       ${pctBar('Davomat', g.att, 'var(--ok)', g.att === null ? '—' : g.att + '%')}</div>`; }).join('')
@@ -1163,17 +1172,21 @@ async function hrToggleRegistry(hide, branch) {
     render();
   } catch (e) { alert(e.message); }
 }
-async function openStuGroup(gid) {
+async function openStuGroup(gid, month) {
   $app.innerHTML = '<div class="spin"></div>';
+  S.stu.month = month || null;
   try {
-    const d = await api(`/api/students?group=${gid}`);
+    const d = await api(`/api/students?group=${gid}${S.stu.month ? '&month=' + S.stu.month : ''}`);
     S.stu.students = d.students; S.stu.leads = d.leads || []; S.stu.group = {id: gid, name: groupName(gid)};
     S.stu.q = ''; S.stu.view = 'list'; render();
   } catch (e) { fail(e); }
 }
 async function refreshStuGroup() {
   if (!S.stu.group) return;
-  try { const d = await api(`/api/students?group=${S.stu.group.id}`); S.stu.students = d.students; S.stu.leads = d.leads || []; } catch (e) {}
+  try {
+    const d = await api(`/api/students?group=${S.stu.group.id}${S.stu.month ? '&month=' + S.stu.month : ''}`);
+    S.stu.students = d.students; S.stu.leads = d.leads || [];
+  } catch (e) {}
 }
 async function doStuSearch(q) {
   if (q.length < 2) { S.stu.searchResults = null; render(); return; }
@@ -1253,7 +1266,9 @@ function viewStuList() {
   const debt = st.students.filter(s => !s.paid).length;
   if (st.debtOnly) list = list.filter(s => !s.paid);
   const leads = (st.leads || []).filter(l => !q || (l.last + ' ' + l.first).toLowerCase().includes(q) || (l.phone || '').includes(q));
+  const pastMonth = st.month && S.me.today && st.month !== S.me.today.slice(0, 7);
   return `<div class="top"><button class="back" data-act="stu-back">‹</button><h1>${esc(st.group.name)}</h1></div>
+    ${pastMonth ? `<div class="notice" style="background:var(--card)">📅 <b>${esc(st.month)}</b> oyi ma'lumotlari ko'rsatilmoqda</div>` : ''}
     <div class="sub">${st.students.length} o'quvchi${debt ? ' · ❌ ' + debt + ' qarzdor' : ''}${leads.length ? ' · 🧲 ' + leads.length + ' lid' : ''}</div>
     <div class="srow"><input class="input" id="stuq" placeholder="Shu guruhda qidirish..." value="${esc(st.q)}" autocomplete="off">
       <button class="iconbtn" data-act="stu-add-group" title="Yangi o'quvchi">➕</button>
@@ -2243,6 +2258,7 @@ document.addEventListener('click', e => {
   else if (act === 'notif-open') openNotif(S.view, S.tab);
   else if (act === 'notif-back') notifBack();
   else if (act === 'notif-item') notifGo(Number(t.dataset.i));
+  else if (act === 'sal-group-debt') salaryGroupDebtGo(Number(t.dataset.id), t.dataset.month);
   else if (act === 'stu-debt-toggle') { S.stu.debtOnly = !S.stu.debtOnly; render(); }
   else if (act === 'stu-hist-toggle') togglePayHistory();
   else if (act === 'stu-parent-toggle') toggleParentLink();
