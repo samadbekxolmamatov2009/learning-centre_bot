@@ -578,6 +578,32 @@ async def student_debt_months(db, student_id, month=None):
     return _consecutive_unpaid({r["month"] for r in rows}, month, floor_month)
 
 
+def prev_month(month: str) -> str:
+    """'2026-12' -> '2026-11' (oy oldini qaytaradi)."""
+    y, m = (int(x) for x in month.split("-"))
+    m -= 1
+    if m == 0:
+        y, m = y - 1, 12
+    return f"{y}-{m:02d}"
+
+
+async def group_last_month_paid(db, group_id, month=None):
+    """Guruhdagi har bir o'quvchi hozirgi oydan BIR OY OLDIN qancha to'lagani (reyestr/muzlatilganlar
+    hisobga kirmaydi). Bu joriy oy uchun qarzdor bo'lsa ham, o'tgan oy to'lovini to'lov tarixini
+    ochmasdan ro'yxatda ko'rsatish uchun ishlatiladi. {student_id: summa}."""
+    pm = prev_month(month or current_month())
+    studs = await fetchall(db, "SELECT id FROM students WHERE group_id=? AND hidden=0 "
+                              "AND is_registry=0 AND frozen=0", (group_id,))
+    if not studs:
+        return {}
+    ids = [s["id"] for s in studs]
+    ph = ",".join("?" * len(ids))
+    rows = await fetchall(db, f"SELECT student_id, SUM(amount) AS t FROM payments "
+                              f"WHERE month=? AND student_id IN ({ph}) GROUP BY student_id",
+                           (pm, *ids))
+    return {r["student_id"]: r["t"] for r in rows}
+
+
 async def archive_or_delete_student(db, sid):
     """O'quvchini o'chiradi - lekin agar unda sertifikat yoki 189 ball belgisi bo'lsa,
     butunlay o'chirilmaydi, balki yashirin/arxivlangan holatda saqlanadi

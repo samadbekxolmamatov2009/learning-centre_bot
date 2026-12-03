@@ -218,6 +218,11 @@ filialdagi o'quvchilar uchun noyabr oyi hech qachon qarzdorlik sifatida ko'rsati
 qo'shilgandan keyingi oylar uchun (bu avtomatik, hech qanday sozlash talab qilmaydi, hozirgi
 o'quvchilarga ham darhol qo'llaniladi).
 
+**O'tgan oy to'lovi ro'yxatda darhol ko'rinadi**: o'quvchi joriy oy uchun qarzdor bo'lsa-da, agar
+undan oldingi oy (joriy oydan bir oy oldin) uchun to'lagan bo'lsa, shu summa o'quvchi qatorida
+("❌ qarzdor" belgisi ostida) yashil rang bilan ko'rsatiladi - to'lovlar tarixini alohida ochib
+ko'rishga hojat qolmaydi.
+
 ## Qarzdorlarga to'lov eslatmasi (faqat direktor)
 Panel sahifasida (yuqorida) **"📢"** tugmasi — shu oydagi **barcha** qarzdor o'quvchilarning ulangan ota-onalariga
 avtomatik Telegram xabari yuboradi ("Hurmatli ota-ona! [O'quvchi] uchun [oy] oyi kurs to'lovini hali amalga
