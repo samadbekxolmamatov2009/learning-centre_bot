@@ -158,7 +158,7 @@ const ST = {
 const CYCLE = ['present','absent','late','excused'];
 const WD = ['Ya','Du','Se','Ch','Pa','Ju','Sh'];
 const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, dashMonth:null, q:'', open:new Set(), busy:false,
-  stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], searching:false, searchResults:null, q:'', debtOnly:false,
+  stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], leads:[], searching:false, searchResults:null, q:'', debtOnly:false,
        group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, payMonth:'', moveOpen:false, moveTo:'',
        payHistOpen:false, payHistory:null, parentOpen:false, parentLink:null, parentLoading:false, parentCopied:false,
        examHistOpen:false, examHistory:null,
@@ -283,7 +283,9 @@ async function openGroup(id, day, single=false) {
   $app.innerHTML = '<div class="spin"></div>';
   try {
     const d = await api(`/api/attendance?group=${id}` + (day ? `&day=${day}` : ''));
-    S.att = {...d, single, statuses: Object.fromEntries(d.students.map(s => [s.id, s.status])), done:null, fromTab};
+    const leads = (d.leads || []).map(l => ({...l, id: 'L' + l.id, is_lead: true, hist: {}}));
+    const students = [...d.students, ...leads];
+    S.att = {...d, single, students, statuses: Object.fromEntries(students.map(s => [s.id, s.status])), done:null, fromTab};
     S.view = 'att'; S.q = ''; S.open = new Set();
     render();
   } catch (e) { fail(e); }
@@ -293,6 +295,7 @@ const counts = () => {
   Object.values(S.att.statuses).forEach(v => c[v]++);
   return c;
 };
+function attId(raw) { return raw.startsWith('L') ? raw : Number(raw); }
 function histChips(s, days3) {
   return days3.map(d => {
     const st = s.hist[d];
@@ -314,14 +317,14 @@ function rowHtml(s) {
   return `<div class="row ${miss2w >= 2 ? 'warn' : ''}" data-id="${s.id}">
     <div class="main">
       <div class="who" data-act="more" data-id="${s.id}">
-        <div class="name">${esc(s.name)}</div>
-        <div class="meta">${esc(s.grade)}-sinf${s.phone ? ` · <a href="tel:${esc(s.phone)}" data-stop="1">📞 ${esc(s.phone)}</a>` : ''}</div>
+        <div class="name">${esc(s.name)}${s.is_lead ? ' <span class="pay-badge reg" style="font-size:11px;padding:1px 6px">🧲 lid</span>' : ''}</div>
+        <div class="meta">${s.grade ? esc(s.grade) + '-sinf' : ''}${s.phone ? `${s.grade ? ' · ' : ''}<a href="tel:${esc(s.phone)}" data-stop="1">📞 ${esc(s.phone)}</a>` : ''}</div>
       </div>
       <button class="st ${cur}" data-act="cycle" data-id="${s.id}"><i>${ST[cur].i}</i>${ST[cur].n}</button>
     </div>
-    ${days3.length ? `<div class="hist" data-act="more" data-id="${s.id}">${histChips(s, days3)}
+    ${days3.length && !s.is_lead ? `<div class="hist" data-act="more" data-id="${s.id}">${histChips(s, days3)}
       ${miss2w >= 2 ? `<span class="warnt">⚠ ${miss2w} marta yo'q (2 hafta)</span>` : ''}<span class="more">${open ? 'yopish ▴' : 'batafsil ▾'}</span></div>` : ''}
-    ${open ? `<div class="detail"><b>Oxirgi ${a.hist_days.length} ta dars:</b>
+    ${open && !s.is_lead ? `<div class="detail"><b>Oxirgi ${a.hist_days.length} ta dars:</b>
       <div class="grid">${a.hist_days.length ? [...a.hist_days].reverse().map(d => { const st = s.hist[d];
         return `<span class="h ${st || 'none'}">${fmtDay(d)} ${wd(d)} ${st ? ST[st].i : '▫️'}</span>`; }).join('') : "Hali davomat yo'q"}</div>
       <div style="margin-top:8px">${allMiss.length ? 'Kelmagan kunlari: <b style="color:var(--no)">' + allMiss.join(', ') + '</b>' : "Hammasiga kelgan 👍"}</div></div>` : ''}
@@ -1163,13 +1166,13 @@ async function openStuGroup(gid) {
   $app.innerHTML = '<div class="spin"></div>';
   try {
     const d = await api(`/api/students?group=${gid}`);
-    S.stu.students = d.students; S.stu.group = {id: gid, name: groupName(gid)};
+    S.stu.students = d.students; S.stu.leads = d.leads || []; S.stu.group = {id: gid, name: groupName(gid)};
     S.stu.q = ''; S.stu.view = 'list'; render();
   } catch (e) { fail(e); }
 }
 async function refreshStuGroup() {
   if (!S.stu.group) return;
-  try { const d = await api(`/api/students?group=${S.stu.group.id}`); S.stu.students = d.students; } catch (e) {}
+  try { const d = await api(`/api/students?group=${S.stu.group.id}`); S.stu.students = d.students; S.stu.leads = d.leads || []; } catch (e) {}
 }
 async function doStuSearch(q) {
   if (q.length < 2) { S.stu.searchResults = null; render(); return; }
@@ -1236,20 +1239,28 @@ function viewStuGroups() {
   return header + `<div class="cards">${cards}${addGroup}</div>` + (groups.length ? '' : (staff ? '' : '<div class="empty">Sizda guruh yo\'q</div>'));
 }
 
+function leadStuRow(l) {
+  return `<div class="srow-row">
+    <div class="who"><div class="name">${esc(l.last)} ${esc(l.first)}</div>
+      <div class="meta">${esc(l.grade || '')}${l.grade ? '-sinf · ' : ''}${l.phone ? '📞 ' + esc(l.phone) : ''}</div></div>
+    <span class="pay-badge reg">🧲 lid (sinov)</span></div>`;
+}
 function viewStuList() {
   const st = S.stu, staff = S.me.role !== 'teacher';
   const q = st.q.trim().toLowerCase();
   let list = st.students.filter(s => !q || (s.last + ' ' + s.first).toLowerCase().includes(q) || (s.phone || '').includes(q));
   const debt = st.students.filter(s => !s.paid).length;
   if (st.debtOnly) list = list.filter(s => !s.paid);
+  const leads = (st.leads || []).filter(l => !q || (l.last + ' ' + l.first).toLowerCase().includes(q) || (l.phone || '').includes(q));
   return `<div class="top"><button class="back" data-act="stu-back">‹</button><h1>${esc(st.group.name)}</h1></div>
-    <div class="sub">${st.students.length} o'quvchi${debt ? ' · ❌ ' + debt + ' qarzdor' : ''}</div>
+    <div class="sub">${st.students.length} o'quvchi${debt ? ' · ❌ ' + debt + ' qarzdor' : ''}${leads.length ? ' · 🧲 ' + leads.length + ' lid' : ''}</div>
     <div class="srow"><input class="input" id="stuq" placeholder="Shu guruhda qidirish..." value="${esc(st.q)}" autocomplete="off">
       <button class="iconbtn" data-act="stu-add-group" title="Yangi o'quvchi">➕</button>
       <button class="iconbtn" data-act="exam-open-list" title="Nazorat natijalari">📝</button>
       ${staff ? `<button class="iconbtn" data-act="stu-word" title="Word ro'yxatini yuklash" ${S.busy ? 'disabled' : ''}>📄</button>` : ''}</div>
     ${debt ? `<div class="strip">${debtChip()}</div>` : ''}
-    <div class="list" style="margin-top:4px">${list.map(s => stuRow(s, false)).join('') || '<div class="empty">Topilmadi</div>'}</div>`;
+    <div class="list" style="margin-top:4px">${list.map(s => stuRow(s, false)).join('') || '<div class="empty">Topilmadi</div>'}
+      ${leads.map(leadStuRow).join('')}</div>`;
 }
 
 function viewStuForm() {
@@ -1891,12 +1902,12 @@ function viewLeadsList() {
     </div>
     <div class="list">${items.map(r => `<div class="srow-row" data-act="lead-open" data-id="${r.id}">
         <div class="who"><div class="name">${esc(r.last)} ${esc(r.first)}</div>
-          <div class="meta">${r.grade ? r.grade + '-sinf · ' : ''}${r.phone ? '📞 ' + esc(r.phone) : ''}</div></div>
+          <div class="meta">${r.grade ? r.grade + '-sinf · ' : ''}${r.phone ? '📞 ' + esc(r.phone) : ''}${r.group_name ? ' · 🧲 ' + esc(r.group_name) : ''}</div></div>
         <span class="pay-badge ${leadBadgeClass(r.status)}">${esc(r.status_label)}</span></div>`).join('')
       || '<div class="empty" style="padding:30px 8px">Lid yo\'q</div>'}</div>`;
 }
 function viewLeadForm() {
-  const f = S.leads.form || {first:'', last:'', grade:'', phone:'', source:'', branch:'', note:''};
+  const f = S.leads.form || {first:'', last:'', grade:'', phone:'', source:'', branch:'', group:'', note:''};
   const editing = !!f.id;
   const multiBranch = S.leads.branches.length > 1;
   return `<div class="top"><button class="back" data-act="lead-form-back">‹</button><h1>${editing ? '✏️ Lidni tahrirlash' : '➕ Yangi lid'}</h1></div>
@@ -1914,6 +1925,11 @@ function viewLeadForm() {
     ${multiBranch ? `<div class="field"><label>Filial</label>
       <select class="input" id="ld_branch"><option value="">— tanlang —</option>${S.leads.branches.map(b =>
         `<option value="${b.id}" ${b.id == f.branch ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
+    <div class="field"><label>Qaysi fanga (guruhga) kelmoqchi</label>
+      <select class="input" id="ld_group">${S.leads.groups ? `<option value="">— hali tanlanmagan —</option>${S.leads.groups.map(g =>
+        `<option value="${g.id}" ${g.id == f.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}`
+        : '<option value="">— yuklanmoqda —</option>'}</select>
+      <div class="sub" style="margin-top:4px">Tanlansa, lid shu guruh o'qituvchisiga va davomatda "🧲 lid" deb ko'rinadi (to'lov hisoblanmaydi)</div></div>
     <div class="field"><label>Izoh</label>
       <input class="input" id="ld_note" placeholder="masalan: narx so'radi" value="${esc(f.note)}" autocomplete="off"></div>
     <div class="form-actions"><button class="secondary" data-act="lead-form-back">Bekor qilish</button>
@@ -1928,6 +1944,7 @@ function viewLeadDetail() {
       ${r.grade ? `<div class="ln">🏫 <b>${esc(r.grade)}-sinf</b></div>` : ''}
       <div class="ln">${r.phone ? `📞 <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>` : '📞 raqam kiritilmagan'}</div>
       ${r.source ? `<div class="ln">Manba: ${esc(r.source)}</div>` : ''}
+      ${r.group_name ? `<div class="ln">🧲 Sinov guruhi: <b>${esc(r.group_name)}</b></div>` : ''}
       ${r.note ? `<div class="ln">Izoh: ${esc(r.note)}</div>` : ''}
       <div class="ln" style="margin-top:10px"><span class="pay-badge ${leadBadgeClass(r.status)}">${esc(r.status_label)}</span></div>
       ${r.status === 'lost' && r.lost_reason ? `<div class="ln">Sababi: ${esc(r.lost_reason)}</div>` : ''}
@@ -1942,7 +1959,7 @@ function viewLeadDetail() {
       <button class="abtn danger" data-act="lead-decline-toggle">❌ Voz kechish</button>
     </div>` : ''}
     ${S.leads.convertOpen ? `<div class="inline-form"><select class="input" id="ld_group_sel">
-        <option value="">— guruh —</option>${(S.leads.groups || []).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+        <option value="">— guruh —</option>${(S.leads.groups || []).map(g => `<option value="${g.id}" ${g.id === r.group_id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
       <button class="primary" style="flex:none" data-act="lead-convert-send" ${S.busy ? 'disabled' : ''}>Qo'shish</button></div>` : ''}
     ${S.leads.declineOpen ? `<div class="inline-form"><input class="input" id="ld_reason" placeholder="Sababi (ixtiyoriy)">
       <button class="primary" style="flex:none" data-act="lead-decline-send" ${S.busy ? 'disabled' : ''}>Yopish</button></div>` : ''}
@@ -1969,6 +1986,7 @@ function leadFormRead() {
     grade: document.getElementById('ld_grade').value.trim(), phone: document.getElementById('ld_phone').value.trim(),
     source: document.getElementById('ld_source').value,
     branch: document.getElementById('ld_branch') ? document.getElementById('ld_branch').value : '',
+    group: document.getElementById('ld_group') ? document.getElementById('ld_group').value : '',
     note: document.getElementById('ld_note').value.trim()};
 }
 async function saveLead() {
@@ -2114,7 +2132,11 @@ async function submit() {
   if (!ok) return;
   S.busy = true; render();
   try {
-    const res = await api('/api/attendance', {method:'POST', body: JSON.stringify({group: a.group.id, day: a.day, statuses: a.statuses})});
+    const statuses = {}, lead_statuses = {};
+    for (const [k, v] of Object.entries(a.statuses)) {
+      if (String(k).startsWith('L')) lead_statuses[k.slice(1)] = v; else statuses[k] = v;
+    }
+    const res = await api('/api/attendance', {method:'POST', body: JSON.stringify({group: a.group.id, day: a.day, statuses, lead_statuses})});
     a.done = res; a.has_record = true;
     try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred('success'); } catch (e) {}
   } catch (e) { alert(e.message); }
@@ -2142,8 +2164,9 @@ document.addEventListener('click', e => {
     else { S.view = 'groups'; render(); }
   }
   else if (act === 'cycle') {
-    const cur = S.att.statuses[id];
-    S.att.statuses[id] = CYCLE[(CYCLE.indexOf(cur) + 1) % CYCLE.length];
+    const rid = attId(t.dataset.id);
+    const cur = S.att.statuses[rid];
+    S.att.statuses[rid] = CYCLE[(CYCLE.indexOf(cur) + 1) % CYCLE.length];
     haptic(); render();
   }
   else if (act === 'all') { S.att.students.forEach(s => S.att.statuses[s.id] = 'present'); haptic('medium'); render(); }
@@ -2152,7 +2175,7 @@ document.addEventListener('click', e => {
     const go = tg && tg.showConfirm ? p => tg.showConfirm(msg, p) : p => p(confirm(msg));
     go(ok => { if (ok) { S.att.students.forEach(s => S.att.statuses[s.id] = 'absent'); haptic('medium'); render(); } });
   }
-  else if (act === 'more') { S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); }
+  else if (act === 'more') { const rid = attId(t.dataset.id); S.open.has(rid) ? S.open.delete(rid) : S.open.add(rid); render(); }
   else if (act === 'day') openGroup(S.att.group.id, t.dataset.day, S.att.single);
   else if (act === 'submit') submit();
   else if (act === 'edit') { S.att.done = null; render(); }
@@ -2258,7 +2281,10 @@ document.addEventListener('click', e => {
   else if (act === 'cert-pick') { S.cert.pickSubject = S.cert.pickSubject === t.dataset.sub ? null : t.dataset.sub; render(); }
   else if (act === 'cert-grade') setCertGrade(t.dataset.sub, t.dataset.grade);
   else if (act === 'cert-graduated') openGraduated();
-  else if (act === 'lead-add-open') { S.leads.form = null; S.leads.view = 'form'; render(); }
+  else if (act === 'lead-add-open') {
+    S.leads.form = null; S.leads.view = 'form'; render();
+    if (!S.leads.groups) api('/api/groups').then(d => { S.leads.groups = d.groups; render(); }).catch(() => {});
+  }
   else if (act === 'lead-filter') { S.leads.filter = t.dataset.f; loadLeadsTab(); }
   else if (act === 'lead-open') {
     S.leads.detail = S.leads.items.find(r => r.id === id);
@@ -2272,8 +2298,9 @@ document.addEventListener('click', e => {
   else if (act === 'lead-edit-open') {
     const r = S.leads.detail;
     S.leads.form = {id: r.id, first: r.first, last: r.last, grade: r.grade, phone: r.phone,
-      source: r.source, branch: r.branch_id || '', note: r.note};
+      source: r.source, branch: r.branch_id || '', group: r.group_id || '', note: r.note};
     S.leads.view = 'form'; render();
+    if (!S.leads.groups) api('/api/groups').then(d => { S.leads.groups = d.groups; render(); }).catch(() => {});
   }
   else if (act === 'lead-convert-toggle') {
     S.leads.declineOpen = false;

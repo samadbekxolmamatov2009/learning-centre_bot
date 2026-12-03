@@ -76,8 +76,12 @@ async def day_statuses(db, gid: int, day: str) -> dict[int, str]:
     return {r["student_id"]: norm_status(r["status"], r["present"]) for r in rows}
 
 
-async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, statuses: dict) -> dict:
+async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, statuses: dict,
+                          lead_statuses: dict | None = None) -> dict:
     """Davomatni saqlaydi, adminlarga PDF yuboradi. statuses: {student_id: status}.
+    lead_statuses: {lead_id: status} - shu guruhga sinov uchun biriktirilgan lidlar davomati
+    (alohida lead_attendance jadvaliga yoziladi, to'lov/qarzdorlikka ta'sir qilmaydi, lekin
+    o'qituvchiga va admin PDF hisobotiga '(lid)' deb belgilanib chiqadi).
     Ko'rsatilmagan o'quvchi 'keldi' deb olinadi."""
     g = await db.fetchone("SELECT * FROM groups WHERE id=?", (gid,))
     teacher_name = (await db.fetchone("SELECT full_name FROM users WHERE tg_id=?", (uid,)) or {}).get("full_name", "-")
@@ -115,6 +119,26 @@ async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, st
             absent_lines.append(f"• {s['last_name']} {s['first_name']}{phone}" + (" (sababli)" if st == "excused" else ""))
         if st in ("absent", "late"):
             notify_students.append((s["id"], name, st))
+
+    lead_statuses = lead_statuses or {}
+    lead_counts = {k: 0 for k in STATUSES}
+    for lead in await D.group_trial_leads(db, gid):
+        st = lead_statuses.get(lead["id"]) or lead_statuses.get(str(lead["id"])) or "present"
+        if st not in STATUSES:
+            st = "present"
+        present = STATUSES[st][2]
+        counts[st] += 1
+        lead_counts[st] += 1
+        stmts.append(("INSERT INTO lead_attendance(group_id,day,lead_id,present,status) VALUES(?,?,?,?,?) "
+                      "ON CONFLICT(group_id,day,lead_id) DO UPDATE SET "
+                      "present=excluded.present, status=excluded.status",
+                      (gid, iso, lead["id"], present, st)))
+        name = f"{lead['last_name']} {lead['first_name']} (lid)"
+        rows.append((name, lead["grade"] or "-", lead.get("phone") or "", st))
+        if st in ("absent", "excused"):
+            phone = f" 📞 {lead['phone']}" if lead.get("phone") else ""
+            absent_lines.append(f"• {lead['last_name']} {lead['first_name']} (lid){phone}" +
+                                (" (sababli)" if st == "excused" else ""))
     for i in range(0, len(stmts), 300):
         await db.batch(stmts[i:i + 300])
 
@@ -138,6 +162,9 @@ async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, st
         caption = (f"📋 {g['name']} davomati ({teacher_name})" + (f" · 🏢 {branch_name}" if branch_name else "") +
                    f" {day:%d.%m.%Y}\n"
                    f"Kelmagan: {counts['absent'] + counts['excused']}, kechikkan: {counts['late']}")
+        total_leads = sum(lead_counts.values())
+        if total_leads:
+            caption += f"\n🧲 Shundan {total_leads} ta lid (sinov o'quvchisi)"
         if absent_lines:
             caption = (caption + "\n" + "\n".join(absent_lines))[:900]
         if no_price:

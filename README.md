@@ -194,6 +194,17 @@ xil funksiya).
 - **📊 Statistika**: manba bo'yicha nechta lid kelgani va ularning necha foizi o'quvchi bo'lganini (konversiya),
   shuningdek eng ko'p takrorlanadigan "voz kechish" sabablarini ko'rsatadi - qaysi reklama kanali samaraliroq
   ekanini va narx/shartlar bo'yicha qaysi e'tirozlar ko'p uchrashini bilish uchun.
+- **Qaysi fanga (guruhga) kelmoqchi**: lid qo'shilayotganda yoki keyinroq tahrirlashda, u sinov uchun qaysi
+  guruhga (demak qaysi fanga) biriktirilishi ham tanlanadi (ixtiyoriy). Guruh tanlangan lid hali "Lidlar"
+  bo'limida ochiq turadi (bosqichlar o'zgarmaydi), lekin shu bilan birga **o'sha guruhning o'qituvchisiga ham
+  ko'rinadi**: "O'quvchilar" bo'limida guruh ichida va davomat olish ekranida u "🧲 lid (sinov)" deb alohida
+  belgilanib chiqadi - o'qituvchi uni ham davomatga belgilay oladi (kelgan/kelmagan/kechikkan/sababli),
+  lekin bu **to'lov yoki qarzdorlik hisobiga umuman kirmaydi** (lidning davomati alohida saqlanadi, oddiy
+  o'quvchilar jadvaliga aralashmaydi). Davomat yuborilganda adminga/direktorga boradigan PDF hisobotda ham
+  lid ekani "(lid)" deb va "Shundan N ta lid (sinov o'quvchisi)" deb alohida ko'rsatiladi - admin xabarni
+  o'qishi bilan bu kishi hali rasmiy o'quvchi emas, sinovda ekanini biladi. "🎉 O'quvchi qilish" bosilganda,
+  agar lid allaqachon biror guruhga biriktirilgan bo'lsa, o'sha guruh tanlov ro'yxatida avtomatik tanlangan
+  holda chiqadi (qayta tanlash shart emas, lekin xohlasa boshqasini tanlashi mumkin).
 
 ## To'lov kiritishda oy tanlash va necha oylik qarzdorlik
 Ko'pchilik oila oyligi keyingi oyda tushgani uchun, o'tgan oy to'lovini keyingi oyda to'laydi (masalan

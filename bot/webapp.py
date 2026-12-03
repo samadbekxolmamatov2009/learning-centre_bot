@@ -187,13 +187,17 @@ async def api_attendance_get(request):
     can_submit = (role != "teacher" or day != today or
                  D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day))
     day_time = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], str(day.isoweekday()))
+    leads = await D.group_trial_leads(db, gid)
+    lead_existing = await D.lead_day_statuses(db, gid, day.isoformat())
     return web.json_response({
         "group": {"id": g["id"], "name": g["name"]}, "day": day.isoformat(), "today": today.isoformat(),
         "can_submit": can_submit, "lesson_time": day_time,
         "has_record": bool(existing), "hist_days": days, "recent_days": recent,
         "students": [{"id": s["id"], "name": f"{s['last_name']} {s['first_name']}", "grade": s["grade"],
                       "phone": s["phone"], "status": existing.get(s["id"], "present"),
-                      "hist": hist.get(s["id"], {})} for s in studs]})
+                      "hist": hist.get(s["id"], {})} for s in studs],
+        "leads": [{"id": r["id"], "name": f"{r['last_name']} {r['first_name']}", "grade": r["grade"],
+                  "phone": r["phone"], "status": lead_existing.get(r["id"], "present")} for r in leads]})
 
 
 async def api_attendance_post(request):
@@ -204,6 +208,7 @@ async def api_attendance_post(request):
         gid = int(body["group"])
         day = date.fromisoformat(body["day"])
         statuses = {int(k): v for k, v in body["statuses"].items()}
+        lead_statuses = {int(k): v for k, v in body.get("lead_statuses", {}).items()}
     except Exception:
         return bad("So'rov noto'g'ri")
     if not await can_access(db, uid, role, gid):
@@ -217,9 +222,9 @@ async def api_attendance_post(request):
         g = await db.fetchone("SELECT lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
         if g and not D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day):
             return bad("Davomat faqat dars kunida, dars vaqtidan keyingi 3 soat ichida kiritiladi")
-    if any(v not in A.STATUSES for v in statuses.values()):
+    if any(v not in A.STATUSES for v in statuses.values()) or any(v not in A.STATUSES for v in lead_statuses.values()):
         return bad("Holat noto'g'ri")
-    res = await A.save_attendance(db, request.app.get("bot"), uid, gid, day, statuses)
+    res = await A.save_attendance(db, request.app.get("bot"), uid, gid, day, statuses, lead_statuses)
     return web.json_response({"ok": True, **res})
 
 
@@ -520,10 +525,13 @@ async def api_students_get(request):
         g = await db.fetchone("SELECT name FROM groups WHERE id=?", (gid,))
         debt_months = await D.group_debt_months(db, gid)
         last_month_paid = await D.group_last_month_paid(db, gid)
+        leads = await D.group_trial_leads(db, gid)
         return web.json_response({"students": [
             student_out(s, g["name"], bool(s["paid"]), debt_months.get(s["id"], 0),
                         last_month_paid.get(s["id"], 0))
-            for s in studs]})
+            for s in studs],
+            "leads": [{"id": r["id"], "last": r["last_name"], "first": r["first_name"],
+                      "grade": r["grade"], "phone": r["phone"]} for r in leads]})
     if not q or len(q) < 2:
         return bad("Qidiruv uchun kamida 2 ta belgi kerak")
     sql = (f"SELECT s.*, g.name AS gname, {PARENT_COUNT_SQL} FROM students s "
@@ -1017,10 +1025,29 @@ async def api_exam_notify_parents(request):
 
 
 # ---------------- Lidlar (potentsial o'quvchilar) ----------------
-def lead_out(r):
+async def _resolve_lead_group(db, uid, role, body):
+    """body'dan 'group' maydonini o'qiydi va tekshiradi (lid shu guruhga sinov uchun biriktiriladi,
+    guruh nomi fan vazifasini bajaradi). Bo'sh bo'lsa (None, None) - lid hali hech qaysi guruhga
+    biriktirilmagan. Xato bo'lsa (None, bad-javob)."""
+    if not body.get("group"):
+        return None, None
+    try:
+        gid = int(body["group"])
+    except Exception:
+        return None, bad("Guruh noto'g'ri")
+    g = await db.fetchone("SELECT id FROM groups WHERE id=? AND archived=0", (gid,))
+    if not g:
+        return None, bad("Guruh topilmadi", 404)
+    if not await can_access(db, uid, role, gid):
+        return None, bad("Bu sizning guruhingiz emas", 403)
+    return gid, None
+
+
+def lead_out(r, gname=None):
     return {"id": r["id"], "first": r["first_name"], "last": r["last_name"], "phone": r["phone"],
             "grade": r["grade"], "source": r["source"], "branch_id": r["branch_id"], "note": r["note"],
             "status": r["status"], "status_label": D.LEAD_STATUS_LABELS[r["status"]],
+            "group_id": r["group_id"], "group_name": gname,
             "lost_reason": r["lost_reason"], "trial_at": r["trial_at"], "created_at": str(r["created_at"]),
             "decided_at": str(r["decided_at"]) if r["decided_at"] else None}
 
@@ -1047,7 +1074,8 @@ async def api_leads_get(request):
         branches = await db.fetchall("SELECT id, name FROM branches WHERE id=?", (scope,))
     else:
         branches = await db.fetchall("SELECT id, name FROM branches ORDER BY name")
-    return web.json_response({"leads": [lead_out(r) for r in rows],
+    gnames = {g["id"]: g["name"] for g in await db.fetchall("SELECT id, name FROM groups")}
+    return web.json_response({"leads": [lead_out(r, gnames.get(r["group_id"])) for r in rows],
                               "branches": [dict(b) for b in branches]})
 
 
@@ -1092,11 +1120,16 @@ async def api_leads_post(request):
         branch_id = scope
     if branch_id and not await db.fetchone("SELECT 1 FROM branches WHERE id=?", (branch_id,)):
         return bad("Filial topilmadi")
+    group_id, err = await _resolve_lead_group(db, uid, role, body)
+    if err:
+        return err
     await db.execute(
-        "INSERT INTO leads(first_name,last_name,phone,grade,source,branch_id,note) VALUES(?,?,?,?,?,?,?)",
-        (first, last, phone, grade, source, branch_id, note))
+        "INSERT INTO leads(first_name,last_name,phone,grade,source,branch_id,group_id,note) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (first, last, phone, grade, source, branch_id, group_id, note))
     row = await db.fetchone("SELECT * FROM leads WHERE id=(SELECT MAX(id) FROM leads)")
-    return web.json_response({"ok": True, "lead": lead_out(row)})
+    gname = (await db.fetchone("SELECT name FROM groups WHERE id=?", (group_id,)))["name"] if group_id else None
+    return web.json_response({"ok": True, "lead": lead_out(row, gname)})
 
 
 async def api_lead_patch(request):
@@ -1155,11 +1188,17 @@ async def api_lead_patch(request):
         if val is None:
             return bad("Sana formati noto'g'ri (YYYY-MM-DD)")
         fields["trial_at"] = val
+    if "group" in body:
+        group_id, err = await _resolve_lead_group(db, uid, role, body)
+        if err:
+            return err
+        fields["group_id"] = group_id
     if fields:
         set_sql = ", ".join(f"{k}=?" for k in fields)
         await db.execute(f"UPDATE leads SET {set_sql} WHERE id=?", tuple(fields.values()) + (lid,))
     row = await db.fetchone("SELECT * FROM leads WHERE id=?", (lid,))
-    return web.json_response({"ok": True, "lead": lead_out(row)})
+    gname = (await db.fetchone("SELECT name FROM groups WHERE id=?", (row["group_id"],)))["name"] if row["group_id"] else None
+    return web.json_response({"ok": True, "lead": lead_out(row, gname)})
 
 
 async def api_lead_convert(request):
