@@ -305,13 +305,14 @@ async def api_dashboard(request):
 STUDENT_FIELDS = ("last", "first", "grade", "phone")
 
 
-def student_out(s, gname=None, paid=None, debt_months=0):
+def student_out(s, gname=None, paid=None, debt_months=0, last_month_paid=0):
     if paid is None:
         paid = bool(s["is_registry"]) or bool(s.get("frozen")) or bool(s.get("paid"))
     return {"id": s["id"], "last": s["last_name"], "first": s["first_name"], "grade": s["grade"],
             "phone": s["phone"], "is_registry": bool(s["is_registry"]), "group": s["group_id"],
             "group_name": gname or s.get("gname"), "hidden": bool(s["hidden"]), "frozen": bool(s["frozen"]),
             "joined_at": s["joined_at"], "paid": paid, "debt_months": debt_months,
+            "last_month_paid": last_month_paid if not paid else 0,
             "parent_linked": bool(s.get("parent_count", 0))}
 
 
@@ -518,8 +519,11 @@ async def api_students_get(request):
         studs = await D.group_students(db, gid)
         g = await db.fetchone("SELECT name FROM groups WHERE id=?", (gid,))
         debt_months = await D.group_debt_months(db, gid)
-        return web.json_response({"students": [student_out(s, g["name"], bool(s["paid"]), debt_months.get(s["id"], 0))
-                                               for s in studs]})
+        last_month_paid = await D.group_last_month_paid(db, gid)
+        return web.json_response({"students": [
+            student_out(s, g["name"], bool(s["paid"]), debt_months.get(s["id"], 0),
+                        last_month_paid.get(s["id"], 0))
+            for s in studs]})
     if not q or len(q) < 2:
         return bad("Qidiruv uchun kamida 2 ta belgi kerak")
     sql = (f"SELECT s.*, g.name AS gname, {PARENT_COUNT_SQL} FROM students s "
@@ -535,12 +539,16 @@ async def api_students_get(request):
             args.append(scope)
     paid_ids = {r["student_id"] for r in await db.fetchall(
         "SELECT DISTINCT student_id FROM payments WHERE month=?", (D.current_month(),))}
+    last_month_paid = {r["student_id"]: r["t"] for r in await db.fetchall(
+        "SELECT student_id, SUM(amount) AS t FROM payments WHERE month=? GROUP BY student_id",
+        (D.prev_month(D.current_month()),))}
     found = []
     for s in await db.fetchall(sql, tuple(args)):
         names = f"{s['first_name']} {s['last_name']} {s['last_name']} {s['first_name']}".casefold()
         digits = "".join(ch for ch in q if ch.isdigit())
         if q in names or (len(digits) >= 3 and digits in "".join(ch for ch in s["phone"] if ch.isdigit())):
-            found.append(student_out(s, paid=s["id"] in paid_ids or bool(s["is_registry"]) or bool(s["frozen"])))
+            paid = s["id"] in paid_ids or bool(s["is_registry"]) or bool(s["frozen"])
+            found.append(student_out(s, paid=paid, last_month_paid=last_month_paid.get(s["id"], 0)))
     return web.json_response({"students": found[:40]})
 
 

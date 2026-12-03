@@ -1186,11 +1186,16 @@ function payBadge(s) {
   const months = s.debt_months > 1 ? ` (${s.debt_months} oy)` : '';
   return `<span class="pay-badge no">❌ qarzdor${months}</span>`;
 }
+function lastMonthPaidLine(s) {
+  if (!s.last_month_paid) return '';
+  return `<div class="meta" style="color:var(--ok)">✅ o'tgan oy: ${money(s.last_month_paid)} so'm to'lagan</div>`;
+}
 function stuRow(s, showGroup) {
   return `<div class="srow-row" data-act="stu-open" data-sid="${s.id}">
     <div class="who"><div class="name">${esc(s.last)} ${esc(s.first)}</div>
       <div class="meta">${esc(s.grade)}-sinf${showGroup ? ' · ' + esc(s.group_name || groupName(s.group)) : ''}${s.phone ? ' · 📞 ' + esc(s.phone) : ''}
-        · ${s.parent_linked ? '👪✅' : '<span style="color:var(--hint)">👪❌</span>'}</div></div>
+        · ${s.parent_linked ? '👪✅' : '<span style="color:var(--hint)">👪❌</span>'}</div>
+      ${lastMonthPaidLine(s)}</div>
     ${payBadge(s)}</div>`;
 }
 function debtChip() {
