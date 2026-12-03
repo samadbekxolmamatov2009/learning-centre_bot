@@ -171,6 +171,15 @@ dekabrda berilgan avans - dekabr oyligidan kamayadi, noyabr oyligiga ta'sir qilm
   (o'zgarishsiz). O'qituvchining o'zi ham "💰 Oylik" bo'limida (va chatda "💰 Oylikni ko'rish"da) bu uch summani
   ko'radi, lekin avans kirita/o'chira olmaydi - faqat ko'rish uchun.
 
+## O'qituvchilarni qidirish
+"Xodimlar" bo'limida 5 tadan ko'p o'qituvchi bo'lsa, ro'yxat ustida qidiruv maydoni chiqadi - ism bo'yicha
+yozib, kerakli o'qituvchini tezda topish mumkin.
+
+## Oylik ekranidan qarzdor ro'yxatiga kirib, orqaga qaytish to'g'ri ishlaydi
+Avval "💰 Oylik" ekranidan (yoki bildirishnomadan) qarzdor o'quvchilar ro'yxatiga kirib, "‹ orqaga" tugmasi
+bosilsa, foydalanuvchi "O'quvchilar" bo'limining guruhlar ro'yxatida qolib ketar edi - endi to'g'ridan-to'g'ri
+qaytib kelgan joyiga (masalan, Oylik ekraniga) qaytadi.
+
 ## O'qituvchilar reytingi (faqat direktor)
 Panelda **"🏆"** tugmasi — barcha o'qituvchilarni solishtiruvchi ro'yxat: har biri uchun guruhlar/o'quvchilar soni,
 joriy oy tushumi, qarzdorlar foizi va davomat foizi. Ro'yxat **eng kam qarzdorlikdan eng ko'pigacha** tartiblanadi

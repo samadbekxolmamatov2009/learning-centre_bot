@@ -158,7 +158,7 @@ const ST = {
 const CYCLE = ['present','absent','late','excused'];
 const WD = ['Ya','Du','Se','Ch','Pa','Ju','Sh'];
 const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, dashMonth:null, q:'', open:new Set(), busy:false,
-  stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], leads:[], searching:false, searchResults:null, q:'', debtOnly:false, month:null,
+  stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], leads:[], searching:false, searchResults:null, q:'', debtOnly:false, month:null, returnTo:null,
        group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, payMonth:'', moveOpen:false, moveTo:'',
        payHistOpen:false, payHistory:null, parentOpen:false, parentLink:null, parentLoading:false, parentCopied:false,
        examHistOpen:false, examHistory:null,
@@ -167,7 +167,7 @@ const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch
   rank:{loading:false, data:null, branch:null},
   xport:{busy:false, error:'', month:null},
   hr:{view:'home', teachers:[], admins:[], branches:[], registry:null, orphans:null, toast:'', tform:null, aform:null, bform:null,
-      assistTeacherId:null, assistTeacherName:'', assistants:null, assistAddOpen:false},
+      assistTeacherId:null, assistTeacherName:'', assistants:null, assistAddOpen:false, q:''},
   notif:{count:0, items:null, loading:false, from:null},
   exam:{view:'list', groupId:null, groupName:'', list:[], loading:false, form:null, detail:null, students:[], scores:{}, grades:{}, gradeOptions:[], toast:'', notLinked:null},
   cert:{view:'groups', groups:[], group:null, students:[], subjects:[], grades:[], detail:null, detailCerts:[],
@@ -250,17 +250,20 @@ function viewNotif() {
       : `<div class="empty" style="padding:48px 8px"><div style="font-size:48px">✅</div>Hammasi joyida</div>`}`;
 }
 function salaryGroupDebtGo(gid, month) {
+  const returnTo = {tab: S.tab, view: S.view};
   S.tab = 'stu'; S.view = 'stu'; S.stu.debtOnly = true;
-  if (!S.stu.groups.length) loadStudentsTab().then(() => openStuGroup(gid, month));
-  else openStuGroup(gid, month);
+  const openIt = () => { S.stu.returnTo = returnTo; openStuGroup(gid, month); };
+  if (!S.stu.groups.length) loadStudentsTab().then(openIt);
+  else openIt();
 }
 function notifGo(i) {
   const it = (S.notif.items || [])[i];
   if (!it) return;
   if (it.kind === 'debtors' && it.group != null) {
+    const returnTo = {tab: S.tab, view: S.view};
     S.tab = 'stu'; S.view = 'stu';
-    if (!S.stu.groups.length) loadStudentsTab().then(() => { S.stu.debtOnly = true; openStuGroup(it.group); });
-    else { S.stu.debtOnly = true; openStuGroup(it.group); }
+    if (!S.stu.groups.length) loadStudentsTab().then(() => { S.stu.debtOnly = true; S.stu.returnTo = returnTo; openStuGroup(it.group); });
+    else { S.stu.debtOnly = true; S.stu.returnTo = returnTo; openStuGroup(it.group); }
   } else if (it.kind === 'no_attendance' && it.group != null && S.me.role === 'teacher') {
     openGroup(it.group);
   } else if (it.kind === 'no_price' && it.teacher != null && S.me.role === 'director') {
@@ -462,7 +465,7 @@ function viewDash() {
 let searchTimer = null;
 
 async function loadStudentsTab() {
-  S.tab = 'stu'; S.view = 'stu';
+  S.tab = 'stu'; S.view = 'stu'; S.stu.returnTo = null;
   if (S.stu.groups.length && S.stu.groupsBranch === S.dashBranch) { S.stu.view = 'groups'; render(); return; }
   $app.innerHTML = '<div class="spin"></div>';
   try {
@@ -855,14 +858,18 @@ async function refreshStaff() {
 }
 function viewHrHome() {
   const h = S.hr, r = h.registry, director = S.me.role === 'director';
+  const q = h.q.trim().toLowerCase();
+  const teachers = q ? h.teachers.filter(t => t.name.toLowerCase().includes(q)) : h.teachers;
+  const searchBox = h.teachers.length > 5 ? `<div class="srow"><input class="input" id="hrq"
+      placeholder="O'qituvchini qidirish..." value="${esc(h.q)}" autocomplete="off"></div>` : '';
   const payHow = t => t.pay_type === 'percent' ? `${t.pay_value}%` :
     t.pay_type === 'fixed' ? `${money(t.pay_value)} so'm/oy (aniq)` :
     `${money(t.pay_value)} so'm/o'quvchi (kam to'lasa ${t.low_pay_percent}%)`;
   if (!director) {
     return `<h1>👨‍🏫 Xodimlar</h1>
       <div class="sub">O'qituvchilar ro'yxati - avans kiritish uchun "💰" tugmasini bosing</div>
-      <div class="sec" style="margin-top:12px">O'qituvchilar</div>
-      <div class="list">${h.teachers.map(t => `<div class="srow-row">
+      <div class="sec" style="margin-top:12px">O'qituvchilar</div>${searchBox}
+      <div class="list">${teachers.map(t => `<div class="srow-row">
           <div class="who"><div class="name">${esc(t.name)}</div>
             <div class="meta">${payHow(t)}${t.registry_rate ? ` · 🏛 ${money(t.registry_rate)}` : ''} · ${t.groups} guruh
               ${t.assistants ? ` · 👥 ${t.assistants}` : ''}${t.branch_name ? ' · 🏢 ' + esc(t.branch_name) : ''}</div></div>
@@ -870,12 +877,12 @@ function viewHrHome() {
             data-id="${t.id}" data-name="${esc(t.name)}">👥</button>
           <button class="iconbtn" style="width:40px;height:40px;font-size:16px" data-act="hr-teacher-salary"
             data-id="${t.id}" data-name="${esc(t.name)}">💰</button>
-        </div>`).join('') || '<div class="empty">O\'qituvchilar yo\'q</div>'}</div>`;
+        </div>`).join('') || `<div class="empty">${q ? 'Topilmadi' : "O'qituvchilar yo'q"}</div>`}</div>`;
   }
   return `<h1>👨‍🏫 Xodimlar</h1>
     ${h.toast ? `<div class="toast">${esc(h.toast)}</div>` : ''}
-    <div class="sec">O'qituvchilar</div>
-    <div class="list">${h.teachers.map(t => `<div class="srow-row" data-act="hr-teacher-open" data-id="${t.id}">
+    <div class="sec">O'qituvchilar</div>${searchBox}
+    <div class="list">${teachers.map(t => `<div class="srow-row" data-act="hr-teacher-open" data-id="${t.id}">
         <div class="who"><div class="name">${esc(t.name)}</div>
           <div class="meta">${payHow(t)}${t.registry_rate ? ` · 🏛 ${money(t.registry_rate)}` : ''} · ${t.groups} guruh
             ${t.assistants ? ` · 👥 ${t.assistants}` : ''}${t.branch_name ? ' · 🏢 ' + esc(t.branch_name) : ''}</div></div>
@@ -883,7 +890,7 @@ function viewHrHome() {
           data-id="${t.id}" data-name="${esc(t.name)}">👥</button>
         <button class="iconbtn" style="width:40px;height:40px;font-size:16px" data-act="hr-teacher-salary"
           data-id="${t.id}" data-name="${esc(t.name)}">💰</button>
-        <span class="sub">▸</span></div>`).join('') || '<div class="empty">O\'qituvchilar yo\'q</div>'}</div>
+        <span class="sub">▸</span></div>`).join('') || `<div class="empty">${q ? 'Topilmadi' : "O'qituvchilar yo'q"}</div>`}</div>
     <button class="gcard" data-act="hr-teacher-add" style="border:1.5px dashed var(--line);background:transparent;margin-top:8px">
       <div class="t">➕ Yangi o'qituvchi</div></button>
     <div class="sec">Adminlar</div>
@@ -2198,7 +2205,11 @@ document.addEventListener('click', e => {
   else if (act === 'edit') { S.att.done = null; render(); }
   else if (act === 'close') { tg && tg.close ? tg.close() : history.back(); }
   else if (act === 'stu-group') openStuGroup(id);
-  else if (act === 'stu-back') { S.stu.view = 'groups'; render(); }
+  else if (act === 'stu-back') {
+    if (S.stu.returnTo) { S.tab = S.stu.returnTo.tab; S.view = S.stu.returnTo.view; S.stu.returnTo = null; S.stu.month = null; S.stu.debtOnly = false; }
+    else S.stu.view = 'groups';
+    render();
+  }
   else if (act === 'stu-open') {
     const sid = Number(t.dataset.sid);
     const pool = S.stu.view === 'list' ? S.stu.students : (S.stu.searchResults || []);
@@ -2359,6 +2370,7 @@ document.addEventListener('input', e => {
       searchTimer = setTimeout(() => doStuSearch(v), 350);
     }
   }
+  else if (e.target.id === 'hrq') { S.hr.q = e.target.value; render(); }
 });
 init();
 </script>
