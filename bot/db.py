@@ -79,11 +79,18 @@ CREATE TABLE IF NOT EXISTS leads(
     first_name TEXT NOT NULL, last_name TEXT NOT NULL DEFAULT '',
     phone TEXT NOT NULL DEFAULT '', grade TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT '', branch_id INTEGER REFERENCES branches(id),
+    group_id INTEGER REFERENCES groups(id),
     note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','contacted','trial','won','lost')),
     lost_reason TEXT NOT NULL DEFAULT '', trial_at TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP, decided_at TEXT);
 CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+CREATE INDEX IF NOT EXISTS idx_leads_group ON leads(group_id);
+CREATE TABLE IF NOT EXISTS lead_attendance(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, group_id INTEGER NOT NULL,
+    day TEXT NOT NULL, lead_id INTEGER NOT NULL, present INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT '',
+    UNIQUE(group_id, day, lead_id));
 CREATE TABLE IF NOT EXISTS advances(
     id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id INTEGER NOT NULL,
     amount INTEGER NOT NULL, month TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
@@ -182,6 +189,9 @@ class Database:
         lcols = [r["name"] for r in await self.fetchall("PRAGMA table_info(leads)")]
         if "trial_at" not in lcols:
             await self.execute("ALTER TABLE leads ADD COLUMN trial_at TEXT")
+        if "group_id" not in lcols:
+            await self.execute("ALTER TABLE leads ADD COLUMN group_id INTEGER")
+            await self.execute("CREATE INDEX IF NOT EXISTS idx_leads_group ON leads(group_id)")
         if "rate" not in acols:
             await self.execute("ALTER TABLE attendance ADD COLUMN rate INTEGER NOT NULL DEFAULT 0")
         if "phone" not in cols:  # eski bazani yangilash
@@ -640,6 +650,22 @@ async def leads_trial_today(db):
     """Bugun sinov darsi rejalashtirilgan, hali ochiq (status='trial') lidlar."""
     today = today_local().isoformat()
     return await fetchall(db, "SELECT * FROM leads WHERE status='trial' AND trial_at=? ORDER BY id", (today,))
+
+
+async def group_trial_leads(db, group_id):
+    """Shu guruhga sinov uchun biriktirilgan, hali ochiq (yopilmagan) lidlar - o'qituvchiga va
+    davomatga guruh o'quvchilari qatorida '🧲 lid' sifatida ko'rsatish uchun."""
+    ph = ",".join("?" * len(LEAD_OPEN_STATUSES))
+    return await fetchall(db, f"SELECT * FROM leads WHERE group_id=? AND status IN ({ph}) ORDER BY id",
+                          (group_id, *LEAD_OPEN_STATUSES))
+
+
+async def lead_day_statuses(db, group_id, day):
+    """Shu guruh+kun uchun lidlar davomati: {lead_id: status}."""
+    rows = await fetchall(db, "SELECT lead_id, present, status FROM lead_attendance WHERE group_id=? AND day=?",
+                          (group_id, day))
+    from . import attendance as A
+    return {r["lead_id"]: A.norm_status(r["status"], r["present"]) for r in rows}
 
 
 async def lead_stats(db, branch_id=None):
