@@ -168,6 +168,7 @@ const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch
   xport:{busy:false, error:'', month:null},
   hr:{view:'home', teachers:[], admins:[], branches:[], registry:null, orphans:null, toast:'', tform:null, aform:null, bform:null,
       assistTeacherId:null, assistTeacherName:'', assistants:null, assistAddOpen:false, q:''},
+  archive:{view:'list', students:null, q:'', detail:null, pay:null, att:null, exam:null, certs:null},
   notif:{count:0, items:null, loading:false, from:null},
   exam:{view:'list', groupId:null, groupName:'', list:[], loading:false, form:null, detail:null, students:[], scores:{}, grades:{}, gradeOptions:[], toast:'', notLinked:null},
   cert:{view:'groups', groups:[], group:null, students:[], subjects:[], grades:[], detail:null, detailCerts:[],
@@ -915,6 +916,9 @@ function viewHrHome() {
         <span class="sub">▸</span></div>`).join('') || '<div class="empty">Filiallar yo\'q</div>'}</div>
     <button class="gcard" data-act="hr-branch-add" style="border:1.5px dashed var(--line);background:transparent;margin-top:8px">
       <div class="t">➕ Yangi filial</div></button>
+    <button class="gcard" data-act="archive-open" style="margin-top:12px">
+      <div><div class="t">🗄 Arxivlangan o'quvchilar</div>
+      <div class="sub">O'chirilgan o'quvchilarning ma'lumotlari (to'lov, davomat, nazorat tarixi) saqlanadi</div></div></button>
     ${h.orphans && h.orphans.count > 0 ? `<div class="sec">🧹 Guruhsiz qolgan o'quvchilar</div>
     <div class="gbox"><div class="hd">Guruhsiz o'quvchilar<span>${h.orphans.count} ta</span></div>
       <div class="sub" style="margin-top:6px">Bularning guruhi o'chirilgan, lekin o'zlari texnik sabab bilan
@@ -923,6 +927,77 @@ function viewHrHome() {
         🗑 Hammasini bittada o'chirish (${h.orphans.count} ta)</button></div>` : ''}`;
 }
 function hrBack() { S.hr.view = 'home'; render(); }
+
+/* ---------- Arxivlangan o'quvchilar (faqat direktor) ---------- */
+async function loadArchive() {
+  S.view = 'archive'; S.archive.view = 'list';
+  if (S.archive.students) { render(); return; }
+  $app.innerHTML = '<div class="spin"></div>';
+  try { const d = await api('/api/students-archived'); S.archive.students = d.students; render(); }
+  catch (e) { fail(e); }
+}
+function archiveBack() { S.view = 'hr'; S.hr.view = 'home'; render(); }
+function viewArchiveList() {
+  const a = S.archive, q = a.q.trim().toLowerCase();
+  const list = (a.students || []).filter(s => !q || (s.last + ' ' + s.first).toLowerCase().includes(q));
+  return `<div class="top"><button class="back" data-act="archive-back">‹</button><h1>🗄 Arxiv</h1></div>
+    <div class="sub">${(a.students || []).length} ta o'chirilgan o'quvchi</div>
+    <div class="srow"><input class="input" id="archq" placeholder="Qidirish: ism, familiya..." value="${esc(a.q)}" autocomplete="off"></div>
+    <div class="list" style="margin-top:4px">${list.map(s => `<div class="srow-row" data-act="arch-open" data-sid="${s.id}">
+        <div class="who"><div class="name">${esc(s.last)} ${esc(s.first)}</div>
+          <div class="meta">${esc(s.grade)}-sinf${s.group_name ? ' · ' + esc(s.group_name) : ''}${s.branch_name ? ' · 🏢 ' + esc(s.branch_name) : ''}</div></div>
+        <span class="sub">▸</span></div>`).join('') || `<div class="empty">${q ? 'Topilmadi' : "Arxiv bo'sh"}</div>`}</div>`;
+}
+async function openArchiveDetail(sid) {
+  const s = (S.archive.students || []).find(x => x.id === sid);
+  if (!s) return;
+  S.archive.detail = s; S.archive.view = 'detail';
+  S.archive.pay = null; S.archive.att = null; S.archive.exam = null; S.archive.certs = null;
+  render();
+  try {
+    const [p, at, e, c] = await Promise.all([
+      api(`/api/payments?student=${sid}`), api(`/api/students/${sid}/attendance`),
+      api(`/api/students/${sid}/exams`), api(`/api/students/${sid}/certificates`)]);
+    S.archive.pay = p.payments; S.archive.att = at.attendance; S.archive.exam = e.exams; S.archive.certs = c.certificates;
+  } catch (e) {
+    S.archive.pay = S.archive.pay || []; S.archive.att = S.archive.att || [];
+    S.archive.exam = S.archive.exam || []; S.archive.certs = S.archive.certs || [];
+  }
+  render();
+}
+function archiveDetailBack() { S.archive.view = 'list'; render(); }
+function viewArchiveDetail() {
+  const s = S.archive.detail, a = S.archive;
+  const sec = (h, rows) => `<div class="sec">${h}</div>` + (rows === null ? '<div class="spin" style="margin:16px auto"></div>' : rows);
+  const payRows = a.pay === null ? null : (a.pay.length
+    ? `<div class="list">${a.pay.map(p => `<div class="srow-row"><div class="who"><div class="name">${money(p.amount)} so'm</div>
+        <div class="meta">${esc(p.month)}</div></div></div>`).join('')}</div>`
+    : '<div class="empty">To\'lov tarixi yo\'q</div>');
+  const attRows = a.att === null ? null : (a.att.length
+    ? `<div class="list">${a.att.map(r => `<div class="srow-row"><div class="who"><div class="name">${esc(r.day)}</div></div>
+        <div class="name">${ST[r.status] ? ST[r.status].i + ' ' + ST[r.status].n : esc(r.status)}</div></div>`).join('')}</div>`
+    : '<div class="empty">Davomat tarixi yo\'q</div>');
+  const examRows = a.exam === null ? null : (a.exam.length
+    ? `<div class="list">${a.exam.map(x => `<div class="srow-row"><div class="who"><div class="name">${esc(x.title)}</div>
+        <div class="meta">${esc(x.day)}</div></div><div class="name">${x.score}/${x.max_score}${x.grade ? ' (' + esc(x.grade) + ')' : ''}</div></div>`).join('')}</div>`
+    : '<div class="empty">Nazorat natijalari yo\'q</div>');
+  const certRows = a.certs === null ? null : (a.certs.length
+    ? `<div class="list">${a.certs.map(c => `<div class="srow-row"><div class="who"><div class="name">${esc(c.subject)}</div></div>
+        <div class="name">${esc(c.grade)}</div></div>`).join('')}</div>`
+    : '<div class="empty">Sertifikat yo\'q</div>');
+  return `<div class="top"><button class="back" data-act="arch-detail-back">‹</button><h1>${esc(s.last)} ${esc(s.first)}</h1></div>
+    <div class="card-detail">
+      <div class="nm">${esc(s.last)} ${esc(s.first)}</div>
+      <div class="ln">🏫 <b>${esc(s.grade)}-sinf</b>${s.group_name ? ` · 📚 <b>${esc(s.group_name)}</b>` : ''}</div>
+      <div class="ln">${s.phone ? `📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : '📞 raqam kiritilmagan'}</div>
+      ${s.joined_at ? `<div class="ln">📅 Qo'shilgan: ${esc(s.joined_at)}</div>` : ''}
+      <div class="ln" style="margin-top:10px"><span class="pay-badge no">🗄 Arxivlangan (o'chirilgan)</span></div>
+    </div>
+    ${sec("📜 To'lovlar tarixi", payRows)}
+    ${sec("🗓 Davomat tarixi", attRows)}
+    ${sec("📝 Nazorat natijalari", examRows)}
+    ${sec("🎓 Sertifikatlar", certRows)}`;
+}
 function viewHrTeacherForm() {
   const f = S.hr.tform, isEdit = f.mode === 'edit';
   return `<div class="top"><button class="back" data-act="hr-back">‹</button><h1>${isEdit ? esc(f.name) : "Yangi o'qituvchi"}</h1></div>
@@ -2110,6 +2185,7 @@ function render() {
   else if (S.view === 'rank') html = viewRanking();
   else if (S.view === 'leads') html = LEADS_VIEWS[S.leads.view]() + (S.leads.view === 'list' ? tabs() : '');
   else if (S.view === 'mygroups') html = viewMyGroups() + tabs();
+  else if (S.view === 'archive') html = S.archive.view === 'detail' ? viewArchiveDetail() : viewArchiveList();
   else html = viewGroups() + tabs();
   const focusEl = document.activeElement;
   const focusId = focusEl && focusEl.id;
@@ -2270,6 +2346,10 @@ document.addEventListener('click', e => {
   else if (act === 'notif-back') notifBack();
   else if (act === 'notif-item') notifGo(Number(t.dataset.i));
   else if (act === 'sal-group-debt') salaryGroupDebtGo(Number(t.dataset.id), t.dataset.month);
+  else if (act === 'archive-open') loadArchive();
+  else if (act === 'archive-back') archiveBack();
+  else if (act === 'arch-open') openArchiveDetail(Number(t.dataset.sid));
+  else if (act === 'arch-detail-back') archiveDetailBack();
   else if (act === 'stu-debt-toggle') { S.stu.debtOnly = !S.stu.debtOnly; render(); }
   else if (act === 'stu-hist-toggle') togglePayHistory();
   else if (act === 'stu-parent-toggle') toggleParentLink();
@@ -2371,6 +2451,7 @@ document.addEventListener('input', e => {
     }
   }
   else if (e.target.id === 'hrq') { S.hr.q = e.target.value; render(); }
+  else if (e.target.id === 'archq') { S.archive.q = e.target.value; render(); }
 });
 init();
 </script>

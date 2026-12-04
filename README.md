@@ -389,3 +389,12 @@ o'quvchi, sinf, guruh, oy, sana, kim qabul qildi, summa) shu tugmani bosgan xodi
 to'lov haqida hech qachon alohida xabar yuborilmaydi (ota-ona to'lov holatini istalgan vaqt `/parent` sahifasida
 o'zi ko'rishi mumkin). Markaz nomini `CENTER_NAME` muhit o'zgaruvchisi orqali o'zgartirish mumkin (standart:
 "O'quv markazi").
+
+## O'chirilgan o'quvchilar arxivi (faqat direktor)
+O'quvchi o'chirilganda (yoki guruhdan chiqarilib, sertifikat/189 ball belgisi bo'lmasa ham) endi **hech qachon
+butunlay bazadan o'chmaydi** — avvalgidek faqat sertifikat/189 ball bo'lgan o'quvchilar saqlanib, qolganlari
+butunlay o'chirilardi, endi **barchasi arxivlanadi**. O'quvchining to'lovlar, davomat, nazorat/sertifikat
+tarixi butunlay saqlanib qoladi. Direktor uchun Mini App'ning "👤 Xodimlar" bo'limida **"🗄 Arxivlangan
+o'quvchilar"** tugmasi bor — u yerda o'chirilgan o'quvchilarni (ism, qidirish orqali) topib, ustiga bosib
+uning asosiy ma'lumotlari, to'lovlar tarixi, davomat tarixi va nazorat/sertifikat natijalarini ko'rish mumkin.
+Arxivdagi o'quvchi faol ro'yxatlarda, guruhlarda va hisobotlarda ko'rinmaydi (faqat shu alohida bo'limda).
