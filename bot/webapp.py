@@ -1366,6 +1366,37 @@ async def api_exam_delete(request):
     return web.json_response({"ok": True})
 
 
+async def api_student_attendance_get(request):
+    uid, role, _ = await auth(request)
+    db = request.app["db"]
+    try:
+        sid = int(request.match_info["sid"])
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    s = await _student_access(db, uid, role, sid)
+    if not s:
+        return bad("Topilmadi yoki ruxsat yo'q", 404)
+    rows = await db.fetchall("SELECT day, present, status FROM attendance WHERE student_id=? "
+                             "ORDER BY day DESC LIMIT 30", (sid,))
+    from . import attendance as A
+    return web.json_response({"attendance": [
+        {"day": r["day"], "status": A.norm_status(r["status"], r["present"])} for r in rows]})
+
+
+async def api_archived_students_get(request):
+    """Faqat direktor: o'chirilgan (arxivlangan) o'quvchilar ro'yxati - ma'lumotlari yo'qolmasin
+    deb saqlab qo'yilgan, to'lov/davomat/nazorat tarixini ham ko'rish mumkin."""
+    uid, role, _ = await auth(request)
+    if role != "director":
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    rows = await D.archived_students(db)
+    return web.json_response({"students": [
+        {"id": r["id"], "last": r["last_name"], "first": r["first_name"], "grade": r["grade"],
+         "phone": r["phone"], "group_name": r["gname"], "branch_name": r["branch_name"],
+         "joined_at": r["joined_at"]} for r in rows]})
+
+
 async def api_student_exams_get(request):
     uid, role, _ = await auth(request)
     db = request.app["db"]
@@ -2207,6 +2238,8 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_post("/api/students", api_students_post)
     app.router.add_patch("/api/students/{sid}", api_student_patch)
     app.router.add_delete("/api/students/{sid}", api_student_delete)
+    app.router.add_get("/api/students-archived", api_archived_students_get)
+    app.router.add_get("/api/students/{sid}/attendance", api_student_attendance_get)
     app.router.add_post("/api/payments", api_payment_post)
     app.router.add_get("/api/payments", api_payments_get)
     app.router.add_delete("/api/payments/{pid}", api_payment_delete)

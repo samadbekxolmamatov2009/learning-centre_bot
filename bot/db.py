@@ -624,17 +624,24 @@ async def group_last_month_paid(db, group_id, month=None):
 
 
 async def archive_or_delete_student(db, sid):
-    """O'quvchini o'chiradi - lekin agar unda sertifikat yoki 189 ball belgisi bo'lsa,
-    butunlay o'chirilmaydi, balki yashirin/arxivlangan holatda saqlanadi
-    (yil oxirida sertifikatlar bo'yicha hisob-kitob uchun)."""
-    s = await fetchone(db, "SELECT has_189 FROM students WHERE id=?", (sid,))
-    if not s:
-        return
-    has_cert = await fetchone(db, "SELECT 1 FROM certificates WHERE student_id=?", (sid,))
-    if s["has_189"] or has_cert:
-        await db.execute("UPDATE students SET archived=1, hidden=1 WHERE id=?", (sid,))
-    else:
-        await db.execute("DELETE FROM students WHERE id=?", (sid,))
+    """O'quvchi "o'chirilganda" hech qachon butunlay o'chmaydi - har doim yashirin/arxiv holatiga
+    o'tkaziladi (to'lov, davomat, nazorat, sertifikat tarixi saqlanib qoladi - direktor keyinchalik
+    "Arxiv" bo'limidan ko'rishi mumkin)."""
+    await db.execute("UPDATE students SET archived=1, hidden=1 WHERE id=?", (sid,))
+
+
+async def archived_students(db, scope=None):
+    """Direktorning 'Arxiv' bo'limi uchun: barcha o'chirilgan (arxivlangan) o'quvchilar, oxirgi
+    guruhi/filiali bilan birga. scope berilsa, faqat shu filialdagilar qaytariladi."""
+    sql = ("SELECT s.*, g.name AS gname, g.branch_id AS gbranch, b.name AS branch_name FROM students s "
+           "LEFT JOIN groups g ON g.id=s.group_id LEFT JOIN branches b ON b.id=g.branch_id "
+           "WHERE s.archived=1")
+    args = []
+    if scope is not None:
+        sql += " AND g.branch_id=?"
+        args.append(scope)
+    sql += " ORDER BY s.last_name, s.first_name"
+    return await fetchall(db, sql, tuple(args))
 
 
 async def archive_or_delete_group_students(db, group_id):
