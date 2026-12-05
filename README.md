@@ -400,3 +400,12 @@ uning asosiy ma'lumotlari, to'lovlar tarixi, davomat tarixi va nazorat/sertifika
 Arxivdagi o'quvchi faol ro'yxatlarda, guruhlarda va hisobotlarda ko'rinmaydi (faqat shu alohida bo'limda).
 Har bir arxivlangan o'quvchi uchun **kim o'chirgani, qaysi sanada o'chirilgani va o'chirilish paytida qaysi
 guruhda o'qigani** ham ko'rinadi (ro'yxatda va tafsilot sahifasida).
+
+## XATO TUZATISH: o'qituvchi dars kuni bo'lmagan kunga davomat kiritolmaydi
+Avval o'qituvchi (faqat bugungi kun uchun emas) o'tgan kunlarga ham, guruhning haqiqiy dars kuni bo'lmasa ham,
+davomat kiritib (masalan reyestr o'quvchisiga "keldi" deb belgilab) qo'yishi mumkin edi - bu reyestr pulini
+sun'iy ko'paytirishga imkon berardi (bir kunlik darsni bir necha marta "kelgan" deb belgilab, har biriga alohida
+pul yozdirish). Endi guruhda dars kunlari (lesson_days) belgilangan bo'lsa, o'qituvchi faqat o'sha kunlarga
+davomat kirita oladi (istalgan o'tgan/bugungi sana uchun) - boshqa kunga urinsa "Bu kun guruhning dars kuni
+emas" xabari chiqadi. Admin/direktor uchun bu cheklov yo'q (ular istalgan sanaga tuzatish kiritishi mumkin).
+Guruhda dars kunlari umuman belgilanmagan bo'lsa, cheklov yo'q (avvalgidek).
