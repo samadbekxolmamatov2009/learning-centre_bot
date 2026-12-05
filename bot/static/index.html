@@ -945,7 +945,8 @@ function viewArchiveList() {
     <div class="srow"><input class="input" id="archq" placeholder="Qidirish: ism, familiya..." value="${esc(a.q)}" autocomplete="off"></div>
     <div class="list" style="margin-top:4px">${list.map(s => `<div class="srow-row" data-act="arch-open" data-sid="${s.id}">
         <div class="who"><div class="name">${esc(s.last)} ${esc(s.first)}</div>
-          <div class="meta">${esc(s.grade)}-sinf${s.group_name ? ' · ' + esc(s.group_name) : ''}${s.branch_name ? ' · 🏢 ' + esc(s.branch_name) : ''}</div></div>
+          <div class="meta">${esc(s.grade)}-sinf${s.group_name ? ' · ' + esc(s.group_name) : ''}${s.branch_name ? ' · 🏢 ' + esc(s.branch_name) : ''}</div>
+          <div class="meta">${s.archived_at ? '🗑 ' + esc(s.archived_at) : ''}${s.archived_by_name ? ' · ' + esc(s.archived_by_name) + (s.archived_by_role ? ' (' + esc(s.archived_by_role) + ')' : '') : ''}</div></div>
         <span class="sub">▸</span></div>`).join('') || `<div class="empty">${q ? 'Topilmadi' : "Arxiv bo'sh"}</div>`}</div>`;
 }
 async function openArchiveDetail(sid) {
@@ -991,6 +992,7 @@ function viewArchiveDetail() {
       <div class="ln">🏫 <b>${esc(s.grade)}-sinf</b>${s.group_name ? ` · 📚 <b>${esc(s.group_name)}</b>` : ''}</div>
       <div class="ln">${s.phone ? `📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : '📞 raqam kiritilmagan'}</div>
       ${s.joined_at ? `<div class="ln">📅 Qo'shilgan: ${esc(s.joined_at)}</div>` : ''}
+      ${s.archived_at ? `<div class="ln">🗑 O'chirilgan: ${esc(s.archived_at)}${s.archived_by_name ? ' · ' + esc(s.archived_by_name) + (s.archived_by_role ? ' (' + esc(s.archived_by_role) + ')' : '') : ''}</div>` : ''}
       <div class="ln" style="margin-top:10px"><span class="pay-badge no">🗄 Arxivlangan (o'chirilgan)</span></div>
     </div>
     ${sec("📜 To'lovlar tarixi", payRows)}

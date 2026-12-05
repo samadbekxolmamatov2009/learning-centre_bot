@@ -398,3 +398,5 @@ tarixi butunlay saqlanib qoladi. Direktor uchun Mini App'ning "👤 Xodimlar" bo
 o'quvchilar"** tugmasi bor — u yerda o'chirilgan o'quvchilarni (ism, qidirish orqali) topib, ustiga bosib
 uning asosiy ma'lumotlari, to'lovlar tarixi, davomat tarixi va nazorat/sertifikat natijalarini ko'rish mumkin.
 Arxivdagi o'quvchi faol ro'yxatlarda, guruhlarda va hisobotlarda ko'rinmaydi (faqat shu alohida bo'limda).
+Har bir arxivlangan o'quvchi uchun **kim o'chirgani, qaysi sanada o'chirilgani va o'chirilish paytida qaysi
+guruhda o'qigani** ham ko'rinadi (ro'yxatda va tafsilot sahifasida).

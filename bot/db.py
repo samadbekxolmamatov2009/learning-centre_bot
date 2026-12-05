@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS students(
     has_189 INTEGER NOT NULL DEFAULT 0, frozen INTEGER NOT NULL DEFAULT 0,
     joined_at TEXT NOT NULL DEFAULT '',
     created_by_name TEXT NOT NULL DEFAULT '', created_by_role TEXT NOT NULL DEFAULT '',
+    archived_by_name TEXT NOT NULL DEFAULT '', archived_by_role TEXT NOT NULL DEFAULT '',
+    archived_at TEXT NOT NULL DEFAULT '',
     group_id INTEGER NOT NULL REFERENCES groups(id));
 CREATE TABLE IF NOT EXISTS payments(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -165,7 +167,8 @@ class Database:
                 ("CREATE INDEX IF NOT EXISTS idx_payments_group_month ON payments(group_id, month)", ())])
         for col, ddl in (("is_registry", "INTEGER NOT NULL DEFAULT 0"), ("reg_rate", "INTEGER NOT NULL DEFAULT 0"),
                          ("hidden", "INTEGER NOT NULL DEFAULT 0"), ("created_by_name", "TEXT NOT NULL DEFAULT ''"),
-                         ("created_by_role", "TEXT NOT NULL DEFAULT ''")):
+                         ("created_by_role", "TEXT NOT NULL DEFAULT ''"), ("archived_by_name", "TEXT NOT NULL DEFAULT ''"),
+                         ("archived_by_role", "TEXT NOT NULL DEFAULT ''"), ("archived_at", "TEXT NOT NULL DEFAULT ''")):
             if col not in cols:
                 await self.execute(f"ALTER TABLE students ADD COLUMN {col} {ddl}")
         tcols = [r["name"] for r in await self.fetchall("PRAGMA table_info(teachers)")]
@@ -623,11 +626,14 @@ async def group_last_month_paid(db, group_id, month=None):
     return {r["student_id"]: r["t"] for r in rows}
 
 
-async def archive_or_delete_student(db, sid):
+async def archive_or_delete_student(db, sid, by_name="", by_role=""):
     """O'quvchi "o'chirilganda" hech qachon butunlay o'chmaydi - har doim yashirin/arxiv holatiga
     o'tkaziladi (to'lov, davomat, nazorat, sertifikat tarixi saqlanib qoladi - direktor keyinchalik
-    "Arxiv" bo'limidan ko'rishi mumkin)."""
-    await db.execute("UPDATE students SET archived=1, hidden=1 WHERE id=?", (sid,))
+    "Arxiv" bo'limidan kim/qachon o'chirgani va qaysi guruhda bo'lgani bilan ko'rishi mumkin)."""
+    await db.execute(
+        "UPDATE students SET archived=1, hidden=1, archived_by_name=?, archived_by_role=?, "
+        "archived_at=? WHERE id=?",
+        (by_name, by_role, today_local().strftime("%Y-%m-%d"), sid))
 
 
 async def archived_students(db, scope=None):
