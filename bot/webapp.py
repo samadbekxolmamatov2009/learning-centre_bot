@@ -218,9 +218,11 @@ async def api_attendance_post(request):
         return bad("Kelajak sanasiga davomat olib bo'lmaydi")
     if role == "teacher" and day < today - timedelta(days=30):
         return bad("30 kundan eski davomatni faqat admin o'zgartira oladi")
-    if role == "teacher" and day == today:
+    if role == "teacher":
         g = await db.fetchone("SELECT lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
-        if g and not D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day):
+        if g and not D.lesson_day_ok(g["lesson_days"], day):
+            return bad("Bu kun guruhning dars kuni emas")
+        if day == today and g and not D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day):
             return bad("Davomat faqat dars kunida, dars vaqtidan keyingi 3 soat ichida kiritiladi")
     if any(v not in A.STATUSES for v in statuses.values()) or any(v not in A.STATUSES for v in lead_statuses.values()):
         return bad("Holat noto'g'ri")

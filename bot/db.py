@@ -414,6 +414,15 @@ def format_lesson_schedule(lesson_days, lesson_time, day_labels):
     return (names + (" " + lesson_time if lesson_time else "")).strip()
 
 
+def lesson_day_ok(lesson_days, day) -> bool:
+    """Guruhda dars kunlari belgilangan bo'lsa, shu kun ulardan biriga to'g'ri kelishini tekshiradi
+    (vaqtga qaramasdan - o'tgan/kelgusi kunlar uchun ham). Dars kunlari belgilanmagan bo'lsa
+    cheklovsiz - har doim True."""
+    if not lesson_days:
+        return True
+    return str(day.isoweekday()) in lesson_days.split(",")
+
+
 def lesson_window_ok(lesson_days, lesson_time, day) -> bool:
     """Guruhda dars jadvali (kun+vaqt) belgilangan bo'lsa, davomat faqat o'sha dars kunida,
     dars vaqtidan boshlab 3 soat ichida kiritilishi mumkin (har hafta kuni o'z vaqtiga ega
