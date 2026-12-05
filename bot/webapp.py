@@ -685,7 +685,7 @@ async def api_student_patch(request):
 
 
 async def api_student_delete(request):
-    uid, role, _ = await auth(request)
+    uid, role, full_name = await auth(request)
     if role not in ("admin", "director"):
         return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
@@ -696,7 +696,7 @@ async def api_student_delete(request):
     s = await _student_access(db, uid, role, sid)
     if not s:
         return bad("Topilmadi yoki ruxsat yo'q", 404)
-    await D.archive_or_delete_student(db, sid)
+    await D.archive_or_delete_student(db, sid, full_name, role)
     return web.json_response({"ok": True})
 
 
@@ -1394,7 +1394,10 @@ async def api_archived_students_get(request):
     return web.json_response({"students": [
         {"id": r["id"], "last": r["last_name"], "first": r["first_name"], "grade": r["grade"],
          "phone": r["phone"], "group_name": r["gname"], "branch_name": r["branch_name"],
-         "joined_at": r["joined_at"]} for r in rows]})
+         "joined_at": r["joined_at"], "archived_at": r["archived_at"],
+         "archived_by_name": r["archived_by_name"],
+         "archived_by_role": ROLE_LABELS.get(r["archived_by_role"], r["archived_by_role"])}
+        for r in rows]})
 
 
 async def api_student_exams_get(request):
@@ -1881,7 +1884,7 @@ async def api_orphan_students_get(request):
 
 
 async def api_orphan_students_delete(request):
-    uid, role, _ = await auth(request)
+    uid, role, full_name = await auth(request)
     if role != "director":
         return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
@@ -1889,7 +1892,7 @@ async def api_orphan_students_delete(request):
         "SELECT s.id FROM students s "
         "WHERE s.hidden=0 AND NOT EXISTS(SELECT 1 FROM groups g WHERE g.id=s.group_id)")
     for r in rows:
-        await D.archive_or_delete_student(db, r["id"])
+        await D.archive_or_delete_student(db, r["id"], full_name, role)
     return web.json_response({"ok": True, "removed": len(rows)})
 
 
