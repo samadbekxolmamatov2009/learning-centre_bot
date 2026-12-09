@@ -935,6 +935,9 @@ async def up_file(m: Message, db, state: FSMContext, bot: Bot):
 
     existing = {(r["last_name"].casefold(), r["first_name"].casefold())
                 for r in await db.fetchall("SELECT last_name, first_name FROM students WHERE group_id=?", (gid,))}
+    u = await db.fetchone("SELECT full_name, role FROM users WHERE tg_id=?", (m.from_user.id,))
+    uploader_name, uploader_role = (u["full_name"], u["role"]) if u else ("", "")
+    joined_today = D.today_local().isoformat()
     stmts, dups, bad_phone, seen = [], [], [], set()
     for st in students:
         key = (st["last"].casefold(), st["first"].casefold())
@@ -946,8 +949,10 @@ async def up_file(m: Message, db, state: FSMContext, bot: Bot):
         if phone is None:
             bad_phone.append(f"{st['last']} {st['first']} ({st['phone']})")
             phone = ""
-        stmts.append(("INSERT INTO students(first_name,last_name,grade,phone,group_id) VALUES(?,?,?,?,?)",
-                      (st["first"], st["last"], st["grade"] or "-", phone, gid)))
+        stmts.append((
+            "INSERT INTO students(first_name,last_name,grade,phone,group_id,joined_at,created_by_name,created_by_role) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            (st["first"], st["last"], st["grade"] or "-", phone, gid, joined_today, uploader_name, uploader_role)))
     for i in range(0, len(stmts), 300):
         await db.batch(stmts[i:i + 300])
     await state.clear()

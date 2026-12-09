@@ -1237,7 +1237,7 @@ async def api_lead_patch(request):
 
 
 async def api_lead_convert(request):
-    uid, role, _ = await auth(request)
+    uid, role, full_name = await auth(request)
     if role not in ("admin", "director"):
         return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
@@ -1258,8 +1258,11 @@ async def api_lead_convert(request):
         return bad("Guruh topilmadi", 404)
     if not await can_access(db, uid, role, gid):
         return bad("Bu sizning guruhingiz emas", 403)
-    await db.execute("INSERT INTO students(first_name,last_name,grade,phone,group_id) VALUES(?,?,?,?,?)",
-                     (r["first_name"], r["last_name"] or "-", r["grade"] or "-", r["phone"], gid))
+    await db.execute(
+        "INSERT INTO students(first_name,last_name,grade,phone,group_id,joined_at,created_by_name,created_by_role) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (r["first_name"], r["last_name"] or "-", r["grade"] or "-", r["phone"], gid,
+         D.today_local().isoformat(), full_name, role))
     student = await db.fetchone(
         "SELECT * FROM students WHERE id=(SELECT MAX(id) FROM students WHERE group_id=?)", (gid,))
     await db.execute("UPDATE leads SET status='won', decided_at=CURRENT_TIMESTAMP WHERE id=?", (lid,))
