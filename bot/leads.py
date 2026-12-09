@@ -258,8 +258,12 @@ async def ld_win_group(c: CallbackQuery, db):
     r = await db.fetchone("SELECT * FROM leads WHERE id=?", (lid,))
     if not r or r["status"] not in D.LEAD_OPEN_STATUSES:
         return await c.answer("Bu lid allaqachon yopilgan", show_alert=True)
-    await db.execute("INSERT INTO students(first_name,last_name,grade,phone,group_id) VALUES(?,?,?,?,?)",
-                     (r["first_name"], r["last_name"] or "-", r["grade"], r["phone"], gid))
+    u = await db.fetchone("SELECT full_name, role FROM users WHERE tg_id=?", (c.from_user.id,))
+    await db.execute(
+        "INSERT INTO students(first_name,last_name,grade,phone,group_id,joined_at,created_by_name,created_by_role) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (r["first_name"], r["last_name"] or "-", r["grade"], r["phone"], gid,
+         D.today_local().isoformat(), u["full_name"] if u else "", u["role"] if u else ""))
     await db.execute("UPDATE leads SET status='won', decided_at=CURRENT_TIMESTAMP WHERE id=?", (lid,))
     await c.message.answer(f"🎉 {r['last_name']} {r['first_name']} o'quvchi qilib qo'shildi.")
     await c.answer()

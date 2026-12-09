@@ -409,3 +409,14 @@ pul yozdirish). Endi guruhda dars kunlari (lesson_days) belgilangan bo'lsa, o'qi
 davomat kirita oladi (istalgan o'tgan/bugungi sana uchun) - boshqa kunga urinsa "Bu kun guruhning dars kuni
 emas" xabari chiqadi. Admin/direktor uchun bu cheklov yo'q (ular istalgan sanaga tuzatish kiritishi mumkin).
 Guruhda dars kunlari umuman belgilanmagan bo'lsa, cheklov yo'q (avvalgidek).
+
+## XATO TUZATISH: lid orqali/fayldan qo'shilgan o'quvchi bugun qo'shilgan bo'lsa ham "qadimdan qarzdor" ko'rinardi
+Lid "O'quvchi qilib qo'shilganda" (ham Mini App'dan, ham chatdan "🎉 O'quvchi qilish" orqali) va faylga (Excel/Word)
+o'quvchilar ro'yxatini yuklab ko'p o'quvchi bir yo'la qo'shilganda, o'quvchining "qo'shilgan sana"si (joined_at)
+umuman yozilmay qolardi. Natijada qarzdorlik hisoblashda bazaning umumiy "boshlanish oyi"ga tayanib, yangi
+qo'shilgan o'quvchi xuddi markaz ishga tushgan kundan beri qarzdor bo'lib ko'rinib qolardi (masalan bugun
+qo'shilgan o'quvchi "7 oy qarzdor" bo'lib chiqishi mumkin edi) - bu juda g'alati va ishonchsiz ko'rinib,
+adminni chalkashtirib, hatto haqiqiy (endigina qabul qilingan) o'quvchini xato/keraksiz deb o'chirib
+yuborishiga sabab bo'lishi mumkin edi. Endi bu ikki holatda ham "qo'shilgan sana" bugungi kun sifatida va
+"kim qo'shgani" to'g'ri yozib qo'yiladi - endi faqat joriy oy uchun (agar hali to'lov kiritilmagan bo'lsa)
+odatdagidek 1 oylik qarzdorlik ko'rinadi, ortiqcha emas.
