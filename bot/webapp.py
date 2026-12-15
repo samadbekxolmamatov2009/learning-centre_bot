@@ -4,6 +4,7 @@ Autentifikatsiya: Telegram WebApp initData imzosi (BOT_TOKEN bilan HMAC) tekshir
 rol bazadan olinadi. Hech qanday parol yoki alohida login yo'q.
 """
 import asyncio
+import base64
 import hashlib
 import hmac
 import html
@@ -19,7 +20,8 @@ from aiohttp import web
 
 from . import attendance as A
 from . import db as D
-from .config import BOT_TOKEN, CENTER_NAME
+from . import faceverify as FV
+from .config import BOT_TOKEN, CENTER_NAME, CHECKIN_RADIUS_M
 from .handlers import normalize_phone, can_access_group
 
 log = logging.getLogger(__name__)
@@ -165,6 +167,21 @@ async def api_me(request):
         "groups": [group_out(g) for g in groups]})
 
 
+async def _checkin_status(db, g, uid, role, day, today):
+    """Shu guruhda, shu kunda o'qituvchi 'Men keldim' orqali o'zini tasdiqlashi kerakmi va
+    agar kerak bo'lsa, buni bugun allaqachon qilganmi. Faqat bugungi kun uchun va aynan
+    guruhning o'ziga biriktirilgan o'qituvchi (yordamchi emas) submit qilayotganda ishlaydi."""
+    if role != "teacher" or day != today or not g["teacher_id"] or uid != g["teacher_id"]:
+        return False, True
+    t = await db.fetchone("SELECT self_checkin_enabled FROM teachers WHERE tg_id=?", (g["teacher_id"],))
+    if not t or not t["self_checkin_enabled"]:
+        return False, True
+    done = await db.fetchone(
+        "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND group_id=? AND day=?",
+        (g["teacher_id"], g["id"], day.isoformat()))
+    return True, bool(done)
+
+
 async def api_attendance_get(request):
     uid, role, _ = await auth(request)
     db = request.app["db"]
@@ -179,7 +196,8 @@ async def api_attendance_get(request):
         day = date.fromisoformat(request.query.get("day") or today.isoformat())
     except ValueError:
         return bad("Sana noto'g'ri")
-    g = await db.fetchone("SELECT id, name, lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
+    g = await db.fetchone("SELECT id, name, teacher_id, lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
+    checkin_required, checkin_done = await _checkin_status(db, g, uid, role, day, today)
     studs = [s for s in await D.group_students(db, gid) if not s["frozen"]]
     days, hist = await A.history(db, gid, before=day.isoformat(), n=20)
     existing = await A.day_statuses(db, gid, day.isoformat())
@@ -192,6 +210,7 @@ async def api_attendance_get(request):
     return web.json_response({
         "group": {"id": g["id"], "name": g["name"]}, "day": day.isoformat(), "today": today.isoformat(),
         "can_submit": can_submit, "lesson_time": day_time,
+        "checkin_required": checkin_required, "checkin_done": checkin_done,
         "has_record": bool(existing), "hist_days": days, "recent_days": recent,
         "students": [{"id": s["id"], "name": f"{s['last_name']} {s['first_name']}", "grade": s["grade"],
                       "phone": s["phone"], "status": existing.get(s["id"], "present"),
@@ -219,15 +238,61 @@ async def api_attendance_post(request):
     if role == "teacher" and day < today - timedelta(days=30):
         return bad("30 kundan eski davomatni faqat admin o'zgartira oladi")
     if role == "teacher":
-        g = await db.fetchone("SELECT lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
+        g = await db.fetchone("SELECT teacher_id, lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
         if g and not D.lesson_day_ok(g["lesson_days"], day):
             return bad("Bu kun guruhning dars kuni emas")
         if day == today and g and not D.lesson_window_ok(g["lesson_days"], g["lesson_time"], day):
             return bad("Davomat faqat dars kunida, dars vaqtidan keyingi 3 soat ichida kiritiladi")
+        if g:
+            checkin_required, checkin_done = await _checkin_status(db, {**g, "id": gid}, uid, role, day, today)
+            if checkin_required and not checkin_done:
+                return bad("Avval \"📍 Men keldim\" orqali o'zingizni tasdiqlang")
     if any(v not in A.STATUSES for v in statuses.values()) or any(v not in A.STATUSES for v in lead_statuses.values()):
         return bad("Holat noto'g'ri")
     res = await A.save_attendance(db, request.app.get("bot"), uid, gid, day, statuses, lead_statuses)
     return web.json_response({"ok": True, **res})
+
+
+async def api_group_checkin_post(request):
+    """O'qituvchi 'Men keldim' tugmasi: joylashuvini va selfisini yuboradi, server filial
+    joylashuvi bilan masofani va yuzini namuna rasm bilan solishtirib tasdiqlaydi."""
+    uid, role, _ = await auth(request)
+    if role != "teacher":
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        gid = int(request.match_info["gid"])
+        body = await request.json()
+        lat, lng = float(body["lat"]), float(body["lng"])
+        photo = base64.b64decode(body["photo"])
+        assert photo
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    if not await can_access_group(db, uid, gid):
+        return bad("Bu sizning guruhingiz emas", 403)
+    g = await db.fetchone("SELECT id, teacher_id, branch_id FROM groups WHERE id=?", (gid,))
+    if not g or g["teacher_id"] != uid:
+        return bad("Bu sizning guruhingiz emas", 403)
+    t = await db.fetchone("SELECT self_checkin_enabled, ref_photo FROM teachers WHERE tg_id=?", (uid,))
+    if not t or not t["self_checkin_enabled"]:
+        return bad("Bu funksiya siz uchun yoqilmagan")
+    if not t["ref_photo"]:
+        return bad("Direktor hali namuna rasmingizni yuklamagan")
+    b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (g["branch_id"],)) if g["branch_id"] else None
+    if not b or b["lat"] is None or b["lng"] is None:
+        return bad("Filial joylashuvi belgilanmagan, adminga ayting")
+    dist = D.haversine_m(lat, lng, b["lat"], b["lng"])
+    if dist > CHECKIN_RADIUS_M:
+        return bad(f"Siz filialdan juda uzoqdasiz ({round(dist)} m). Filial yaqinida qayta urinib ko'ring.")
+    matched, note = await FV.verify_same_person(t["ref_photo"], photo)
+    if not matched:
+        return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
+    today = D.today_local().isoformat()
+    await db.execute(
+        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, photo=excluded.photo",
+        (uid, gid, today, dist, photo))
+    return web.json_response({"ok": True})
 
 
 async def _gather_salaries(db, month, branch_id=None):
@@ -399,7 +464,7 @@ async def api_branches_get(request):
     uid, role, _ = await auth(request)
     db = request.app["db"]
     scope = await D.admin_branch_scope(db, uid, role)
-    sql = ("SELECT b.id, b.name, b.debt_floor_month, "
+    sql = ("SELECT b.id, b.name, b.debt_floor_month, b.lat, b.lng, "
           "(SELECT COUNT(*) FROM groups g WHERE g.branch_id=b.id AND g.archived=0) AS groups "
           "FROM branches b")
     args = ()
@@ -420,6 +485,17 @@ def _clean_floor_month(raw):
     return v
 
 
+def _clean_latlng(body):
+    """body'dan 'lat'/'lng' o'qiydi. Ikkisi ham bo'sh/yo'q bo'lsa (None, None) - joylashuv
+    belgilanmagan. Noto'g'ri qiymat bo'lsa ValueError."""
+    lat, lng = body.get("lat"), body.get("lng")
+    if lat in (None, "") and lng in (None, ""):
+        return None, None
+    lat, lng = float(lat), float(lng)
+    assert -90 <= lat <= 90 and -180 <= lng <= 180
+    return lat, lng
+
+
 async def api_branch_post(request):
     uid, role, _ = await auth(request)
     if role != "director":
@@ -429,13 +505,15 @@ async def api_branch_post(request):
         body = await request.json()
         name = clean_text(body.get("name"), 60)
         floor_month = _clean_floor_month(body.get("debt_floor_month"))
+        lat, lng = _clean_latlng(body)
     except Exception:
         return bad("So'rov noto'g'ri")
     if not name:
         return bad("Filial nomini kiriting")
     if await db.fetchone("SELECT 1 FROM branches WHERE name=?", (name,)):
         return bad("Bunday nomli filial bor")
-    await db.execute("INSERT INTO branches(name, debt_floor_month) VALUES(?,?)", (name, floor_month))
+    await db.execute("INSERT INTO branches(name, debt_floor_month, lat, lng) VALUES(?,?,?,?)",
+                     (name, floor_month, lat, lng))
     b = await db.fetchone("SELECT id FROM branches WHERE name=?", (name,))
     return web.json_response({"ok": True, "id": b["id"]})
 
@@ -450,6 +528,7 @@ async def api_branch_patch(request):
         body = await request.json()
         name = clean_text(body.get("name"), 60)
         floor_month = _clean_floor_month(body.get("debt_floor_month"))
+        lat, lng = _clean_latlng(body)
     except Exception:
         return bad("So'rov noto'g'ri")
     if not name:
@@ -458,7 +537,8 @@ async def api_branch_patch(request):
         return bad("Topilmadi", 404)
     if await db.fetchone("SELECT 1 FROM branches WHERE name=? AND id<>?", (name, bid)):
         return bad("Bunday nomli filial bor")
-    await db.execute("UPDATE branches SET name=?, debt_floor_month=? WHERE id=?", (name, floor_month, bid))
+    await db.execute("UPDATE branches SET name=?, debt_floor_month=?, lat=?, lng=? WHERE id=?",
+                     (name, floor_month, lat, lng, bid))
     return web.json_response({"ok": True})
 
 
@@ -1533,7 +1613,9 @@ def teacher_out(t):
     return {"id": t["tg_id"], "name": t["full_name"], "pay_type": t["pay_type"], "pay_value": t["pay_value"],
             "registry_rate": t["registry_rate"], "low_pay_percent": t["low_pay_percent"], "groups": t.get("groups", 0),
             "branch_id": t.get("branch_id"), "branch_name": t.get("branch_name"),
-            "assistants": t.get("assistants", 0)}
+            "assistants": t.get("assistants", 0),
+            "self_checkin_enabled": bool(t.get("self_checkin_enabled")),
+            "has_ref_photo": t.get("ref_photo") is not None}
 
 
 async def api_teachers(request):
@@ -1545,7 +1627,7 @@ async def api_teachers(request):
     db = request.app["db"]
     scope = await D.admin_branch_scope(db, uid, role)
     sql = ("SELECT u.tg_id, u.full_name, u.branch_id, b.name AS branch_name, t.pay_type, t.pay_value, "
-          "t.registry_rate, t.low_pay_percent, "
+          "t.registry_rate, t.low_pay_percent, t.self_checkin_enabled, t.ref_photo, "
           "(SELECT COUNT(*) FROM groups g WHERE g.teacher_id=u.tg_id AND g.archived=0) AS groups, "
           "(SELECT COUNT(*) FROM assistants a WHERE a.teacher_id=u.tg_id) AS assistants "
           "FROM users u JOIN teachers t ON t.tg_id=u.tg_id LEFT JOIN branches b ON b.id=u.branch_id")
@@ -1644,13 +1726,38 @@ async def api_teacher_patch(request):
         if branch_id and not await db.fetchone("SELECT 1 FROM branches WHERE id=?", (branch_id,)):
             return bad("Filial topilmadi")
         await db.execute("UPDATE users SET branch_id=? WHERE tg_id=?", (branch_id, tid))
+    if "self_checkin_enabled" in body:
+        await db.execute("UPDATE teachers SET self_checkin_enabled=? WHERE tg_id=?",
+                         (1 if body["self_checkin_enabled"] else 0, tid))
     row = await db.fetchone(
         "SELECT u.tg_id, u.full_name, u.branch_id, b.name AS branch_name, t.pay_type, t.pay_value, "
-        "t.registry_rate, t.low_pay_percent, "
+        "t.registry_rate, t.low_pay_percent, t.self_checkin_enabled, t.ref_photo, "
         "(SELECT COUNT(*) FROM groups g WHERE g.teacher_id=u.tg_id AND g.archived=0) AS groups "
         "FROM users u JOIN teachers t ON t.tg_id=u.tg_id LEFT JOIN branches b ON b.id=u.branch_id "
         "WHERE u.tg_id=?", (tid,))
     return web.json_response({"ok": True, "teacher": teacher_out(row)})
+
+
+async def api_teacher_ref_photo_post(request):
+    """Direktor o'qituvchining namuna rasmini yuklaydi - 'O'zi davomat olish' yoqilganda
+    kerak bo'ladi (keyinchalik har kungi selfi shu rasm bilan solishtiriladi)."""
+    uid, role, _ = await auth(request)
+    if role != "director":
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        tid = int(request.match_info["tid"])
+        body = await request.json()
+        photo = base64.b64decode(body["photo"])
+        assert photo
+    except Exception:
+        return bad("Rasm noto'g'ri")
+    if len(photo) > 5 * 1024 * 1024:
+        return bad("Rasm juda katta (5 MB gacha)")
+    if not await db.fetchone("SELECT 1 FROM teachers WHERE tg_id=?", (tid,)):
+        return bad("Topilmadi", 404)
+    await db.execute("UPDATE teachers SET ref_photo=? WHERE tg_id=?", (photo, tid))
+    return web.json_response({"ok": True})
 
 
 async def api_teacher_delete(request):
@@ -2260,6 +2367,8 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_get("/api/teachers", api_teachers)
     app.router.add_post("/api/teachers", api_teacher_post)
     app.router.add_patch("/api/teachers/{tid}", api_teacher_patch)
+    app.router.add_post("/api/teachers/{tid}/ref-photo", api_teacher_ref_photo_post)
+    app.router.add_post("/api/groups/{gid}/checkin", api_group_checkin_post)
     app.router.add_delete("/api/teachers/{tid}", api_teacher_delete)
     app.router.add_get("/api/teachers/{tid}/assistants", api_assistants_get)
     app.router.add_post("/api/teachers/{tid}/assistants", api_assistant_post)

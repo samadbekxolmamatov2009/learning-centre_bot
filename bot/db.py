@@ -18,11 +18,20 @@ CREATE TABLE IF NOT EXISTS teachers(
     pay_type TEXT NOT NULL CHECK(pay_type IN ('percent','per_student','fixed')),
     pay_value REAL NOT NULL,
     registry_rate INTEGER NOT NULL DEFAULT 0,
-    low_pay_percent INTEGER NOT NULL DEFAULT 40);
+    low_pay_percent INTEGER NOT NULL DEFAULT 40,
+    self_checkin_enabled INTEGER NOT NULL DEFAULT 0,
+    ref_photo BLOB);
 CREATE TABLE IF NOT EXISTS branches(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
     debt_floor_month TEXT NOT NULL DEFAULT '',
+    lat REAL, lng REAL,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS teacher_checkins(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL, day TEXT NOT NULL,
+    distance_m REAL, photo BLOB,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(teacher_id, group_id, day));
 CREATE TABLE IF NOT EXISTS groups(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
     teacher_id INTEGER REFERENCES teachers(tg_id), branch_id INTEGER REFERENCES branches(id),
@@ -176,6 +185,10 @@ class Database:
             await self.execute("ALTER TABLE teachers ADD COLUMN registry_rate INTEGER NOT NULL DEFAULT 0")
         if "low_pay_percent" not in tcols:
             await self.execute(f"ALTER TABLE teachers ADD COLUMN low_pay_percent INTEGER NOT NULL DEFAULT {LOW_PAY_PERCENT}")
+        if "self_checkin_enabled" not in tcols:
+            await self.execute("ALTER TABLE teachers ADD COLUMN self_checkin_enabled INTEGER NOT NULL DEFAULT 0")
+        if "ref_photo" not in tcols:
+            await self.execute("ALTER TABLE teachers ADD COLUMN ref_photo BLOB")
         ucols = [r["name"] for r in await self.fetchall("PRAGMA table_info(users)")]
         if "branch_id" not in ucols:
             await self.execute("ALTER TABLE users ADD COLUMN branch_id INTEGER")
@@ -225,6 +238,10 @@ class Database:
         brcols = [r["name"] for r in await self.fetchall("PRAGMA table_info(branches)")]
         if "debt_floor_month" not in brcols:
             await self.execute("ALTER TABLE branches ADD COLUMN debt_floor_month TEXT NOT NULL DEFAULT ''")
+        if "lat" not in brcols:
+            await self.execute("ALTER TABLE branches ADD COLUMN lat REAL")
+        if "lng" not in brcols:
+            await self.execute("ALTER TABLE branches ADD COLUMN lng REAL")
 
     async def close(self):
         pass
@@ -412,6 +429,17 @@ def format_lesson_schedule(lesson_days, lesson_time, day_labels):
         return ", ".join(f"{day_labels[d]} {per_day[d]}" if per_day.get(d) else day_labels[d] for d in days)
     names = " ".join(day_labels[d] for d in days)
     return (names + (" " + lesson_time if lesson_time else "")).strip()
+
+
+def haversine_m(lat1, lng1, lat2, lng2) -> float:
+    """Ikki GPS nuqta orasidagi masofa (metrda), Yer radiusini hisobga olib."""
+    import math
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return r * (2 * math.atan2(math.sqrt(a), math.sqrt(1 - a)))
 
 
 def lesson_day_ok(lesson_days, day) -> bool:

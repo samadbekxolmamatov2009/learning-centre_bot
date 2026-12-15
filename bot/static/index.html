@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>O'quv markaz</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 :root{
   --bg:var(--tg-theme-bg-color,#ffffff);
@@ -143,6 +145,11 @@ select.input{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w
 .group-badge{font-size:12px;color:var(--hint);margin-top:1px}
 .fabrow{display:flex;gap:8px;margin-top:12px}
 .fabrow .primary{flex:1;border-radius:14px;padding:13px}
+.mapbox{height:240px;border-radius:var(--r);overflow:hidden;margin-top:10px;border:1px solid var(--line)}
+.checkin-wrap{text-align:center;padding:40px 10px}
+.checkin-wrap .ci{font-size:52px;margin-bottom:14px}
+.checkin-cam{display:none}
+.checkin-shot{width:140px;height:140px;border-radius:50%;object-fit:cover;margin:14px auto;display:block;border:3px solid var(--btn)}
 </style>
 </head>
 <body>
@@ -158,6 +165,7 @@ const ST = {
 const CYCLE = ['present','absent','late','excused'];
 const WD = ['Ya','Du','Se','Ch','Pa','Ju','Sh'];
 const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch:null, dashBranches:null, dashMonth:null, q:'', open:new Set(), busy:false,
+  ci:{photo:null, busy:false, err:''},
   stu:{view:'groups', groups:[], teachers:[], branches:[], students:[], leads:[], searching:false, searchResults:null, q:'', debtOnly:false, month:null, returnTo:null,
        group:null, detail:null, formBack:'groups', detailBack:'groups', payOpen:false, payAmount:'', payCustom:false, payMonth:'', moveOpen:false, moveTo:'',
        payHistOpen:false, payHistory:null, parentOpen:false, parentLink:null, parentLoading:false, parentCopied:false,
@@ -184,6 +192,23 @@ const GRADE_PAY = {11:600000, 10:550000, 9:500000, 8:450000, 7:450000, 6:400000,
 const suggestedPay = grade => { const m = String(grade ?? '').match(/\d+/); return m ? (GRADE_PAY[+m[0]] || null) : null; };
 const short = n => Math.abs(n) >= 1e6 ? (n/1e6).toFixed(1).replace('.0','') + ' mln' : Math.abs(n) >= 1e3 ? Math.round(n/1e3) + ' ming' : String(Math.round(n));
 const haptic = (k='light') => { try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(k); } catch(e){} };
+function fileToJpegBase64(file, maxSide=800) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Rasmni o'qib bo'lmadi")); };
+    img.src = url;
+  });
+}
 
 async function api(path, opts={}) {
   const r = await fetch(path, {...opts, headers:{'X-Init-Data': (tg && tg.initData) || '', 'Content-Type':'application/json'}});
@@ -295,9 +320,34 @@ async function openGroup(id, day, single=false) {
     const leads = (d.leads || []).map(l => ({...l, id: 'L' + l.id, is_lead: true, hist: {}}));
     const students = [...d.students, ...leads];
     S.att = {...d, single, students, statuses: Object.fromEntries(students.map(s => [s.id, s.status])), done:null, fromTab};
+    S.ci = {photo:null, busy:false, err:''};
     S.view = 'att'; S.q = ''; S.open = new Set();
     render();
   } catch (e) { fail(e); }
+}
+function getLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error("Qurilmangiz joylashuvni qo'llab-quvvatlamaydi"));
+    navigator.geolocation.getCurrentPosition(
+      pos => resolve({lat: pos.coords.latitude, lng: pos.coords.longitude}),
+      err => reject(new Error("Joylashuvga ruxsat berilmadi yoki aniqlab bo'lmadi")),
+      {enableHighAccuracy: true, timeout: 15000});
+  });
+}
+async function doCheckin() {
+  if (!S.ci.photo) return;
+  S.ci.busy = true; S.ci.err = ''; render();
+  try {
+    const loc = await getLocation();
+    await api(`/api/groups/${S.att.group.id}/checkin`, {method:'POST', body: JSON.stringify({lat: loc.lat, lng: loc.lng, photo: S.ci.photo})});
+    haptic('medium');
+    S.att.checkin_done = true;
+    S.ci = {photo:null, busy:false, err:''};
+    render();
+  } catch (e) {
+    S.ci.busy = false; S.ci.err = e.message || "Xatolik yuz berdi";
+    render();
+  }
 }
 const counts = () => {
   const c = {present:0, absent:0, late:0, excused:0};
@@ -338,6 +388,20 @@ function rowHtml(s) {
         return `<span class="h ${st || 'none'}">${fmtDay(d)} ${wd(d)} ${st ? ST[st].i : '▫️'}</span>`; }).join('') : "Hali davomat yo'q"}</div>
       <div style="margin-top:8px">${allMiss.length ? 'Kelmagan kunlari: <b style="color:var(--no)">' + allMiss.join(', ') + '</b>' : "Hammasiga kelgan 👍"}</div></div>` : ''}
   </div>`;
+}
+function viewCheckin() {
+  const a = S.att;
+  return `<div class="top"><button class="back" data-act="back">‹</button><h1>${esc(a.group.name)}</h1></div>
+    <div class="checkin-wrap">
+      <div class="ci">📍📷</div>
+      <h2 style="margin:0 0 6px">Davomatdan oldin o'zingizni tasdiqlang</h2>
+      <div class="sub">Joylashuvingiz va selfingiz filial va namuna rasm bilan solishtiriladi - shundan keyin davomat ochiladi.</div>
+      <input type="file" accept="image/*" capture="user" id="checkin_photo_file" class="checkin-cam">
+      ${S.ci.photo ? `<img class="checkin-shot" src="data:image/jpeg;base64,${S.ci.photo}">` : ''}
+      <button class="abtn" style="width:100%;margin-top:14px" data-act="checkin-photo-pick" ${S.ci.busy ? 'disabled' : ''}>${S.ci.photo ? '🔄 Rasmni qayta olish' : '📷 Selfi olish'}</button>
+      ${S.ci.err ? `<div class="notice" style="margin-top:10px">${esc(S.ci.err)}</div>` : ''}
+      <button class="primary" style="width:100%;margin-top:16px" data-act="checkin-submit" ${!S.ci.photo || S.ci.busy ? 'disabled' : ''}>${S.ci.busy ? 'Tekshirilmoqda…' : '📍 Men keldim'}</button>
+    </div>`;
 }
 function viewAtt() {
   const a = S.att, c = counts();
@@ -1025,6 +1089,11 @@ function viewHrTeacherForm() {
     ${S.hr.branches.length ? `<div class="field"><label>Filial</label>
       <select class="input" id="t_branch"><option value="">— tanlanmagan —</option>${S.hr.branches.map(b =>
         `<option value="${b.id}" ${b.id == f.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
+    ${isEdit ? `<label class="check"><input type="checkbox" id="t_checkin" ${f.self_checkin_enabled ? 'checked' : ''}>
+      <span>📍📷 O'zi joylashuv+rasm orqali davomat olsin ("Men keldim" tugmasi)</span></label>
+      <div class="field"><label class="sub">${f.has_ref_photo ? '✅ Namuna rasm yuklangan - boshqasiga almashtirish uchun qayta yuklang' : "⚠️ Namuna rasm hali yuklanmagan - yuqoridagi funksiya ishlashi uchun kerak"}</label>
+        <input type="file" accept="image/*" id="t_ref_photo_file" style="display:none">
+        <button type="button" class="abtn" style="width:100%;margin-top:6px" data-act="hr-teacher-photo-pick">📷 Namuna rasm yuklash</button></div>` : ''}
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
       <button class="primary" data-act="hr-teacher-save" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>
     ${isEdit ? `<button class="abtn danger" style="width:100%;margin-top:20px" data-act="hr-teacher-del" data-id="${f.id}">🗑 O'qituvchini o'chirish</button>` : ''}`;
@@ -1054,6 +1123,9 @@ function viewHrBranchForm() {
       <input class="input" id="b_floor" type="month" value="${esc(f.debt_floor_month || '')}">
       <div class="sub" style="margin-top:4px">Bu filial ishga tushgan oy - shundan oldingi oylar uchun hech qachon
         qarzdorlik ko'rsatilmaydi. Bo'sh qoldirilsa, markazning umumiy sozlamasi ishlatiladi.</div></div>
+    <div class="field"><label>Filial joylashuvi (xaritada bosing)</label>
+      <div class="mapbox" id="branch_map"></div>
+      <div class="sub" style="margin-top:4px" id="branch_map_sub">${f.lat != null ? `Tanlandi: ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : "Hali tanlanmagan - xaritada bosib belgilang."}</div></div>
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
       <button class="primary" data-act="hr-branch-save" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>
     ${isEdit ? `<button class="abtn" style="width:100%;margin-top:20px" data-act="hr-branch-assign" data-id="${f.id}">
@@ -1061,11 +1133,34 @@ function viewHrBranchForm() {
       <div class="sub" style="margin-top:6px">Hali hech qaysi filialga biriktirilmagan barcha guruhlarni shu filialga o'tkazadi.</div>
       <button class="abtn danger" style="width:100%;margin-top:20px" data-act="hr-branch-del" data-id="${f.id}">🗑 Filialni o'chirish</button>` : ''}`;
 }
-function hrNewBranch() { S.hr.bform = {mode:'add', id:null, name:'', debt_floor_month:''}; S.hr.toast = ''; S.hr.view = 'bform'; render(); }
+function hrNewBranch() { S.hr.bform = {mode:'add', id:null, name:'', debt_floor_month:'', lat:null, lng:null}; S.hr.toast = ''; S.hr.view = 'bform'; render(); }
 function hrOpenBranch(id) {
   const b = S.hr.branches.find(x => x.id === id);
   if (!b) return;
-  S.hr.bform = {mode:'edit', id, name:b.name, debt_floor_month:b.debt_floor_month || ''}; S.hr.toast = ''; S.hr.view = 'bform'; render();
+  S.hr.bform = {mode:'edit', id, name:b.name, debt_floor_month:b.debt_floor_month || '', lat:b.lat != null ? b.lat : null, lng:b.lng != null ? b.lng : null};
+  S.hr.toast = ''; S.hr.view = 'bform'; render();
+}
+let _branchMap = null, _branchMarker = null;
+function initBranchMap() {
+  const el = document.getElementById('branch_map');
+  if (!el || typeof L === 'undefined') return;
+  if (_branchMap) { _branchMap.remove(); _branchMap = null; _branchMarker = null; }
+  const f = S.hr.bform;
+  const center = (f.lat != null && f.lng != null) ? [f.lat, f.lng] : [41.2995, 69.2401];
+  _branchMap = L.map(el).setView(center, f.lat != null ? 15 : 11);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19,
+    attribution: '&copy; OpenStreetMap'}).addTo(_branchMap);
+  if (f.lat != null && f.lng != null) _branchMarker = L.marker(center, {draggable:true}).addTo(_branchMap);
+  const setPoint = (lat, lng) => {
+    f.lat = lat; f.lng = lng;
+    if (_branchMarker) _branchMarker.setLatLng([lat, lng]);
+    else { _branchMarker = L.marker([lat, lng], {draggable:true}).addTo(_branchMap); _branchMarker.on('dragend', () => { const p = _branchMarker.getLatLng(); setPoint(p.lat, p.lng); }); }
+    const sub = document.getElementById('branch_map_sub');
+    if (sub) sub.textContent = `Tanlandi: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  };
+  if (_branchMarker) _branchMarker.on('dragend', () => { const p = _branchMarker.getLatLng(); setPoint(p.lat, p.lng); });
+  _branchMap.on('click', e => setPoint(e.latlng.lat, e.latlng.lng));
+  setTimeout(() => { if (_branchMap) _branchMap.invalidateSize(); }, 50);
 }
 async function hrSaveBranch() {
   const f = S.hr.bform;
@@ -1074,8 +1169,8 @@ async function hrSaveBranch() {
   if (f.name.length < 1) return alert('Filial nomini kiriting.');
   S.busy = true; render();
   try {
-    if (f.mode === 'add') await api('/api/branches', {method:'POST', body: JSON.stringify({name:f.name, debt_floor_month:f.debt_floor_month})});
-    else await api(`/api/branches/${f.id}`, {method:'PATCH', body: JSON.stringify({name:f.name, debt_floor_month:f.debt_floor_month})});
+    if (f.mode === 'add') await api('/api/branches', {method:'POST', body: JSON.stringify({name:f.name, debt_floor_month:f.debt_floor_month, lat:f.lat, lng:f.lng})});
+    else await api(`/api/branches/${f.id}`, {method:'PATCH', body: JSON.stringify({name:f.name, debt_floor_month:f.debt_floor_month, lat:f.lat, lng:f.lng})});
     haptic('medium');
     await refreshStaff();
     S.dashBranches = null; S.stu.groups = [];
@@ -1133,7 +1228,8 @@ function hrOpenTeacher(id) {
   const t = S.hr.teachers.find(x => x.id === id);
   if (!t) return;
   S.hr.tform = {mode:'edit', id, name:t.name, pay_type:t.pay_type, pay_value:t.pay_value,
-    registry_rate:t.registry_rate, low_pay_percent:t.low_pay_percent, branch_id:t.branch_id || '', regBranches:null};
+    registry_rate:t.registry_rate, low_pay_percent:t.low_pay_percent, branch_id:t.branch_id || '', regBranches:null,
+    self_checkin_enabled:t.self_checkin_enabled, has_ref_photo:t.has_ref_photo};
   S.hr.toast = ''; S.hr.view = 'tform'; render();
   api(`/api/teachers/${id}/registry-branches`).then(d => {
     if (S.hr.tform && S.hr.tform.id === id) { S.hr.tform.regBranches = d.branches; render(); }
@@ -1178,9 +1274,10 @@ async function hrSaveTeacher() {
         {id:tid, name:f.name, pay_type:f.pay_type, pay_value:f.pay_value, registry_rate:f.registry_rate,
          low_pay_percent:f.low_pay_percent, branch})});
     } else {
+      const checkinEl = document.getElementById('t_checkin');
       await api(`/api/teachers/${tid}`, {method:'PATCH', body: JSON.stringify(
         {name:f.name, pay_type:f.pay_type, pay_value:f.pay_value, registry_rate:f.registry_rate,
-         low_pay_percent:f.low_pay_percent, branch})});
+         low_pay_percent:f.low_pay_percent, branch, self_checkin_enabled: checkinEl ? checkinEl.checked : false})});
       if (branchRates) {
         await api(`/api/teachers/${tid}/registry-branches`, {method:'PATCH', body: JSON.stringify({rates: branchRates})});
       }
@@ -1188,6 +1285,19 @@ async function hrSaveTeacher() {
     haptic('medium');
     await refreshStaff();
     S.hr.view = 'home';
+  } catch (e) { alert(e.message); }
+  S.busy = false; render();
+}
+async function hrUploadRefPhoto(tid, file) {
+  if (!file) return;
+  S.busy = true; render();
+  try {
+    const photo = await fileToJpegBase64(file, 600);
+    await api(`/api/teachers/${tid}/ref-photo`, {method:'POST', body: JSON.stringify({photo})});
+    haptic('medium');
+    S.hr.toast = '✅ Namuna rasm yuklandi';
+    if (S.hr.tform && S.hr.tform.id === tid) S.hr.tform.has_ref_photo = true;
+    await refreshStaff();
   } catch (e) { alert(e.message); }
   S.busy = false; render();
 }
@@ -2175,7 +2285,7 @@ const STU_VIEWS = {groups: viewStuGroups, list: viewStuList, form: viewStuForm, 
 function render() {
   const staff = S.me.role !== 'teacher';
   let html = '';
-  if (S.view === 'att') html = S.att.done ? viewDone() : (viewAtt() + tabs());
+  if (S.view === 'att') html = S.att.done ? viewDone() : ((S.att.checkin_required && !S.att.checkin_done) ? viewCheckin() : (viewAtt() + tabs()));
   else if (S.view === 'dash') html = viewDash() + tabs();
   else if (S.view === 'stu') html = STU_VIEWS[S.stu.view]() + (S.stu.view === 'groups' ? tabs() : '');
   else if (S.view === 'sal') html = viewSalary() + (S.salary.teacherId ? '' : tabs());
@@ -2197,6 +2307,7 @@ function render() {
     const el = document.getElementById(focusId);
     if (el) { el.focus(); if (pos != null) { try { el.setSelectionRange(pos, pos); } catch (e) {} } }
   }
+  if (S.view === 'hr' && S.hr.view === 'bform') { try { initBranchMap(); } catch (e) {} }
   try {
     if (tg && tg.BackButton) {
       const canBack = (S.view === 'att' && !S.att.single && !S.att.done) ||
@@ -2333,6 +2444,9 @@ document.addEventListener('click', e => {
   else if (act === 'hr-teacher-add') hrNewTeacher();
   else if (act === 'hr-teacher-save') hrSaveTeacher();
   else if (act === 'hr-teacher-del') hrDeleteTeacher(Number(t.dataset.id));
+  else if (act === 'hr-teacher-photo-pick') document.getElementById('t_ref_photo_file').click();
+  else if (act === 'checkin-photo-pick') document.getElementById('checkin_photo_file').click();
+  else if (act === 'checkin-submit') doCheckin();
   else if (act === 'hr-admin-add') hrNewAdmin();
   else if (act === 'hr-admin-open') hrOpenAdmin(id);
   else if (act === 'hr-admin-save') hrSaveAdmin();
@@ -2439,6 +2553,12 @@ document.addEventListener('change', e => {
     f.registry_rate = document.getElementById('t_reg').value;
     f.pay_type = e.target.value;
     render();
+  }
+  else if (e.target.id === 't_ref_photo_file' && e.target.files[0]) {
+    hrUploadRefPhoto(S.hr.tform.id, e.target.files[0]);
+  }
+  else if (e.target.id === 'checkin_photo_file' && e.target.files[0]) {
+    fileToJpegBase64(e.target.files[0], 700).then(b64 => { S.ci.photo = b64; S.ci.err = ''; render(); }).catch(e => { S.ci.err = e.message; render(); });
   }
 });
 document.addEventListener('input', e => {

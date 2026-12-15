@@ -11,3 +11,5 @@ PORT = int(os.getenv("PORT", "0") or 0)  # Render Web Service o'zi beradi; 0 bo'
 WEBAPP_URL = (os.getenv("WEBAPP_URL") or os.getenv("RENDER_EXTERNAL_URL") or "").rstrip("/")
 BOT_USERNAME = ""  # main.py bot.get_me() orqali ishga tushganda to'ldiradi
 CENTER_NAME = os.getenv("CENTER_NAME", "O'quv markazi")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+CHECKIN_RADIUS_M = int(os.getenv("CHECKIN_RADIUS_M", "300"))  # filialdan ruxsat etilgan masofa (metr)
