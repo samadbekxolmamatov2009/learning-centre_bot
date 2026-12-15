@@ -275,7 +275,11 @@ async def api_group_checkin_post(request):
     g = await db.fetchone("SELECT id, teacher_id, branch_id, lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
     if not g or g["teacher_id"] != uid:
         return bad("Bu sizning guruhingiz emas", 403)
-    t = await db.fetchone("SELECT self_checkin_enabled, ref_photo FROM teachers WHERE tg_id=?", (uid,))
+    try:
+        t = await db.fetchone("SELECT self_checkin_enabled, ref_photo FROM teachers WHERE tg_id=?", (uid,))
+    except Exception:
+        log.exception("Namuna rasmni o'qishda xato: %s", uid)
+        return bad("Namuna rasmda texnik xato bor, direktordan uni qayta yuklashini so'rang")
     if not t or not t["self_checkin_enabled"]:
         return bad("Bu funksiya siz uchun yoqilmagan")
     if not D.checkin_window_ok(g["lesson_days"], g["lesson_time"], D.today_local()):
@@ -1620,7 +1624,7 @@ def teacher_out(t):
             "branch_id": t.get("branch_id"), "branch_name": t.get("branch_name"),
             "assistants": t.get("assistants", 0),
             "self_checkin_enabled": bool(t.get("self_checkin_enabled")),
-            "has_ref_photo": t.get("ref_photo") is not None}
+            "has_ref_photo": bool(t.get("has_ref_photo"))}
 
 
 async def api_teachers(request):
@@ -1632,7 +1636,8 @@ async def api_teachers(request):
     db = request.app["db"]
     scope = await D.admin_branch_scope(db, uid, role)
     sql = ("SELECT u.tg_id, u.full_name, u.branch_id, b.name AS branch_name, t.pay_type, t.pay_value, "
-          "t.registry_rate, t.low_pay_percent, t.self_checkin_enabled, t.ref_photo, "
+          "t.registry_rate, t.low_pay_percent, t.self_checkin_enabled, "
+          "(t.ref_photo IS NOT NULL) AS has_ref_photo, "
           "(SELECT COUNT(*) FROM groups g WHERE g.teacher_id=u.tg_id AND g.archived=0) AS groups, "
           "(SELECT COUNT(*) FROM assistants a WHERE a.teacher_id=u.tg_id) AS assistants "
           "FROM users u JOIN teachers t ON t.tg_id=u.tg_id LEFT JOIN branches b ON b.id=u.branch_id")
@@ -1696,7 +1701,8 @@ async def api_teacher_patch(request):
         body = await request.json()
     except Exception:
         return bad("So'rov noto'g'ri")
-    t = await db.fetchone("SELECT * FROM teachers WHERE tg_id=?", (tid,))
+    t = await db.fetchone("SELECT tg_id, pay_type, pay_value, registry_rate, low_pay_percent, "
+                         "self_checkin_enabled FROM teachers WHERE tg_id=?", (tid,))
     if not t:
         return bad("Topilmadi", 404)
     if "name" in body:
@@ -1736,7 +1742,8 @@ async def api_teacher_patch(request):
                          (1 if body["self_checkin_enabled"] else 0, tid))
     row = await db.fetchone(
         "SELECT u.tg_id, u.full_name, u.branch_id, b.name AS branch_name, t.pay_type, t.pay_value, "
-        "t.registry_rate, t.low_pay_percent, t.self_checkin_enabled, t.ref_photo, "
+        "t.registry_rate, t.low_pay_percent, t.self_checkin_enabled, "
+        "(t.ref_photo IS NOT NULL) AS has_ref_photo, "
         "(SELECT COUNT(*) FROM groups g WHERE g.teacher_id=u.tg_id AND g.archived=0) AS groups "
         "FROM users u JOIN teachers t ON t.tg_id=u.tg_id LEFT JOIN branches b ON b.id=u.branch_id "
         "WHERE u.tg_id=?", (tid,))
