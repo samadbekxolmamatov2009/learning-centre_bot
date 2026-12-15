@@ -296,6 +296,64 @@ async def check_attendance_reminders(bot: Bot, db):
                         pass
 
 
+CHECKIN_REMIND_BEFORE_MIN = 10  # dars boshlanishidan necha daqiqa oldin "Men keldim" eslatmasi
+CHECKIN_LATE_AFTER_MIN = 10     # dars boshlangandan necha daqiqa o'tib ham checkin bo'lmasa direktorga xabar
+
+
+async def check_teacher_checkin_reminders(bot: Bot, db):
+    """'O'zi davomat olish' yoqilgan o'qituvchilarga: (1) dars boshlanishidan
+    CHECKIN_REMIND_BEFORE_MIN daqiqa oldin "📍 Men keldim" qilishni eslatadi, (2) dars
+    boshlangandan CHECKIN_LATE_AFTER_MIN daqiqa o'tib ham checkin qilinmagan bo'lsa,
+    admin/direktorga o'sha o'qituvchi darsga necha daqiqa kechikkani haqida xabar yuboradi."""
+    now = D.now_local()
+    today = now.date().isoformat()
+    weekday = str(now.isoweekday())
+    rows = await db.fetchall(
+        "SELECT g.id, g.name, g.teacher_id, g.lesson_days, g.lesson_time, u.full_name tname "
+        "FROM groups g JOIN teachers t ON t.tg_id=g.teacher_id "
+        "LEFT JOIN users u ON u.tg_id=g.teacher_id "
+        "WHERE t.self_checkin_enabled=1 AND g.lesson_days<>'' AND g.lesson_time<>'' "
+        "AND g.teacher_id IS NOT NULL")
+    for g in rows:
+        t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], weekday)
+        if not t:
+            continue
+        try:
+            hh, mm = map(int, t.split(":"))
+        except ValueError:
+            continue
+        start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        until_start = (start - now).total_seconds() / 60
+        late = -until_start
+        done = await db.fetchone(
+            "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND group_id=? AND day=?",
+            (g["teacher_id"], g["id"], today))
+        if done:
+            continue
+        if 0 <= until_start <= CHECKIN_REMIND_BEFORE_MIN:
+            key = f"ckinrem-{g['id']}-{today}"
+            if not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (key,)):
+                await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
+                try:
+                    await bot.send_message(g["teacher_id"], f"⏰ {g['name']} darsi {int(until_start)} "
+                                           f"daqiqadan keyin ({t}) boshlanadi. Iltimos, avval "
+                                           "\"📍 Men keldim\" orqali o'zingizni tasdiqlang.")
+                except Exception:
+                    log.warning("Checkin eslatmasi yuborilmadi: %s", g["teacher_id"])
+        elif late >= CHECKIN_LATE_AFTER_MIN:
+            key = f"ckinlate-{g['id']}-{today}"
+            if not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (key,)):
+                await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
+                tname = g["tname"] or "Noma'lum o'qituvchi"
+                text = (f"🚨 {tname} — {g['name']} darsiga {int(late)} daqiqa kechikdi "
+                       f"(dars vaqti: {t}, hali \"Men keldim\" qilmagan).")
+                for u in await db.fetchall("SELECT tg_id FROM users WHERE role IN ('admin','director')"):
+                    try:
+                        await bot.send_message(u["tg_id"], text)
+                    except Exception:
+                        pass
+
+
 async def check_stale_leads(bot: Bot, db):
     """D.LEAD_STALE_DAYS kundan beri hali qaror qilinmagan lidlar haqida har kuni (bir marta)
     admin va direktorga eslatma - qaror qilinmaguncha har kuni qayta yuboriladi."""
@@ -349,7 +407,8 @@ async def check_trial_today(bot: Bot, db):
 
 async def scheduler(bot: Bot, db):
     while True:
-        for job in (send_month_end_notice, check_attendance_reminders, check_stale_leads, check_trial_today):
+        for job in (send_month_end_notice, check_attendance_reminders, check_teacher_checkin_reminders,
+                   check_stale_leads, check_trial_today):
             try:
                 await job(bot, db)
             except Exception:

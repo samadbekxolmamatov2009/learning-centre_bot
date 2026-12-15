@@ -444,3 +444,17 @@ to'g'ri davomat kirita oladi.
 **Diqqat (production uchun):** bu funksiya ishlashi uchun Render'da `ANTHROPIC_API_KEY` environment
 o'zgaruvchisi o'rnatilishi kerak (bo'lmasa, checkin "sozlanmagan" xatosi bilan rad etiladi). Xohlasa,
 `CHECKIN_RADIUS_M` orqali ruxsat etilgan masofani ham o'zgartirish mumkin (standart 300 metr).
+
+### Checkin faqat dars vaqtida, eslatma va kechikish xabari
+
+"Men keldim" faqat guruhning dars kuni, dars boshlanishidan 15 daqiqa oldindan dars vaqtidan 3 soat
+o'tgunga qadar qilinishi mumkin (guruhda dars kuni/vaqti belgilanmagan bo'lsa - cheklovsiz). Bundan tashqari:
+
+- Dars boshlanishiga 10 daqiqa qolganda, agar o'qituvchi hali checkin qilmagan bo'lsa, botdan avtomatik
+  eslatma keladi: "⏰ ... darsi N daqiqadan keyin boshlanadi. Iltimos, avval 📍 Men keldim orqali
+  o'zingizni tasdiqlang."
+- Dars boshlanganidan 10 daqiqa o'tib ham checkin qilinmagan bo'lsa, admin/direktorga "🚨 {o'qituvchi} —
+  {guruh} darsiga N daqiqa kechikdi" degan xabar yuboriladi.
+
+Har ikkisi ham bir kun ichida bir marta yuboriladi (qayta-qayta yubormaydi). Bu funksiya "O'zi davomat
+olish" yoqilgan o'qituvchilarga tegishli - oddiy o'qituvchilarga ta'sir qilmaydi.
