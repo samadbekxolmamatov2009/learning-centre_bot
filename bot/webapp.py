@@ -287,11 +287,11 @@ async def api_group_checkin_post(request):
     if not t["ref_photo"]:
         return bad("Direktor hali namuna rasmingizni yuklamagan")
     b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (g["branch_id"],)) if g["branch_id"] else None
-    if not b or b["lat"] is None or b["lng"] is None:
-        return bad("Filial joylashuvi belgilanmagan, adminga ayting")
-    dist = D.haversine_m(lat, lng, b["lat"], b["lng"])
-    if dist > CHECKIN_RADIUS_M:
-        return bad(f"Siz filialdan juda uzoqdasiz ({round(dist)} m). Filial yaqinida qayta urinib ko'ring.")
+    dist = None
+    if b and b["lat"] is not None and b["lng"] is not None:
+        dist = D.haversine_m(lat, lng, b["lat"], b["lng"])
+        if dist > CHECKIN_RADIUS_M:
+            return bad(f"Siz filialdan juda uzoqdasiz ({round(dist)} m). Filial yaqinida qayta urinib ko'ring.")
     matched, note = await FV.verify_same_person(t["ref_photo"], photo)
     if not matched:
         return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")

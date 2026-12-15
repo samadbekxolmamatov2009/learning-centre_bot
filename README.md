@@ -430,7 +430,8 @@ tugmani bosadi - server ikkita narsani tekshiradi:
 
 1. **Joylashuv** - telefon GPS'i orqali yuborilgan koordinata guruh biriktirilgan filialning xaritadan
    belgilangan nuqtasidan qancha uzoqligini hisoblaydi (`CHECKIN_RADIUS_M` - standart 300 metr). Uzoq bo'lsa
-   rad etiladi.
+   rad etiladi. Agar filialning joylashuvi hali belgilanmagan bo'lsa - bu tekshiruv o'tkazib yuboriladi
+   (checkin baribir davom etadi, faqat masofa solishtirilmaydi).
 2. **Yuz** - selfi Claude (AI)'ning ko'rish qobiliyati orqali direktor yuklagan namuna rasm bilan
    solishtiriladi. Boshqa odam bo'lsa yoki yuz aniq ko'rinmasa rad etiladi. *(Bu professional biometrik
    tizim emas - umumiy AI yordamida oddiy tekshiruv, lekin boshqa odam almashtirilgan holatni ushlab qolish
