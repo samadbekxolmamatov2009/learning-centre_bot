@@ -1123,9 +1123,12 @@ function viewHrBranchForm() {
       <input class="input" id="b_floor" type="month" value="${esc(f.debt_floor_month || '')}">
       <div class="sub" style="margin-top:4px">Bu filial ishga tushgan oy - shundan oldingi oylar uchun hech qachon
         qarzdorlik ko'rsatilmaydi. Bo'sh qoldirilsa, markazning umumiy sozlamasi ishlatiladi.</div></div>
-    <div class="field"><label>Filial joylashuvi (xaritada bosing)</label>
+    <div class="field"><label>Filial joylashuvi</label>
+      <div class="tools" style="margin:0 0 8px"><input id="branch_map_q" placeholder="Manzil yoki joy nomini yozing (masalan: Chilonzor, Toshkent)..." autocomplete="off">
+        <button type="button" data-act="hr-branch-map-search" ${S.busy ? 'disabled' : ''}>🔎 Qidirish</button></div>
+      ${S.hr.bform.mapSearchErr ? `<div class="sub" style="color:var(--no);margin-bottom:6px">${esc(S.hr.bform.mapSearchErr)}</div>` : ''}
       <div class="mapbox" id="branch_map"></div>
-      <div class="sub" style="margin-top:4px" id="branch_map_sub">${f.lat != null ? `Tanlandi: ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : "Hali tanlanmagan - xaritada bosib belgilang."}</div></div>
+      <div class="sub" style="margin-top:4px" id="branch_map_sub">${f.lat != null ? `Tanlandi: ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : "Qidiruv orqali toping yoki xaritada bosib belgilang."}</div></div>
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
       <button class="primary" data-act="hr-branch-save" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>
     ${isEdit ? `<button class="abtn" style="width:100%;margin-top:20px" data-act="hr-branch-assign" data-id="${f.id}">
@@ -1161,6 +1164,23 @@ function initBranchMap() {
   if (_branchMarker) _branchMarker.on('dragend', () => { const p = _branchMarker.getLatLng(); setPoint(p.lat, p.lng); });
   _branchMap.on('click', e => setPoint(e.latlng.lat, e.latlng.lng));
   setTimeout(() => { if (_branchMap) _branchMap.invalidateSize(); }, 50);
+}
+async function searchBranchLocation() {
+  const q = (document.getElementById('branch_map_q').value || '').trim();
+  if (!q) return;
+  S.busy = true; S.hr.bform.mapSearchErr = ''; render();
+  try {
+    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q);
+    const resp = await fetch(url, {headers: {'Accept-Language': 'uz,ru,en'}});
+    if (!resp.ok) throw new Error("Qidiruv xizmati javob bermadi, qayta urinib ko'ring");
+    const results = await resp.json();
+    if (!results.length) throw new Error("Topilmadi, boshqacha nom bilan (masalan tuman/shahar bilan birga) urinib ko'ring");
+    S.hr.bform.lat = parseFloat(results[0].lat);
+    S.hr.bform.lng = parseFloat(results[0].lon);
+  } catch (e) {
+    S.hr.bform.mapSearchErr = e.message || "Qidiruvda xatolik, qayta urinib ko'ring";
+  }
+  S.busy = false; render();
 }
 async function hrSaveBranch() {
   const f = S.hr.bform;
@@ -2455,6 +2475,7 @@ document.addEventListener('click', e => {
   else if (act === 'hr-branch-add') hrNewBranch();
   else if (act === 'hr-branch-open') hrOpenBranch(id);
   else if (act === 'hr-branch-save') hrSaveBranch();
+  else if (act === 'hr-branch-map-search') searchBranchLocation();
   else if (act === 'hr-branch-del') hrDeleteBranch(Number(t.dataset.id));
   else if (act === 'hr-branch-assign') hrAssignUnassigned(Number(t.dataset.id));
   else if (act === 'hr-orphans-del') hrDeleteOrphans();
