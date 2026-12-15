@@ -469,6 +469,27 @@ def lesson_window_ok(lesson_days, lesson_time, day) -> bool:
     return start <= now_local() <= start + timedelta(hours=3)
 
 
+CHECKIN_EARLY_MIN = 15  # "Men keldim"ni dars boshlanishidan necha daqiqa oldin qilish mumkin
+
+
+def checkin_window_ok(lesson_days, lesson_time, day) -> bool:
+    """O'qituvchi 'Men keldim' orqali o'zini tasdiqlashi faqat dars kunida, dars boshlanishidan
+    CHECKIN_EARLY_MIN daqiqa oldindan dars vaqtidan 3 soat o'tgunga qadar mumkin. Jadval
+    belgilanmagan (kun yoki vaqt bo'sh) bo'lsa cheklovsiz - har doim True."""
+    if not lesson_days or not lesson_time:
+        return True
+    t = lesson_time_for_day(lesson_days, lesson_time, str(day.isoweekday()))
+    if not t:
+        return False
+    try:
+        h, mi = (int(x) for x in t.split(":"))
+    except Exception:
+        return True
+    tz = timezone(timedelta(hours=TZ_OFFSET))
+    start = datetime(day.year, day.month, day.day, h, mi, tzinfo=tz)
+    return start - timedelta(minutes=CHECKIN_EARLY_MIN) <= now_local() <= start + timedelta(hours=3)
+
+
 GRADE_SUGGESTED_PAY = {
     "11": 600000, "10": 550000, "9": 500000, "8": 450000,
     "7": 450000, "6": 400000, "5": 400000,

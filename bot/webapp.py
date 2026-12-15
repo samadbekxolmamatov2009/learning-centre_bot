@@ -176,6 +176,8 @@ async def _checkin_status(db, g, uid, role, day, today):
     t = await db.fetchone("SELECT self_checkin_enabled FROM teachers WHERE tg_id=?", (g["teacher_id"],))
     if not t or not t["self_checkin_enabled"]:
         return False, True
+    if not D.checkin_window_ok(g["lesson_days"], g["lesson_time"], day):
+        return False, True
     done = await db.fetchone(
         "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND group_id=? AND day=?",
         (g["teacher_id"], g["id"], day.isoformat()))
@@ -270,12 +272,15 @@ async def api_group_checkin_post(request):
         return bad("So'rov noto'g'ri")
     if not await can_access_group(db, uid, gid):
         return bad("Bu sizning guruhingiz emas", 403)
-    g = await db.fetchone("SELECT id, teacher_id, branch_id FROM groups WHERE id=?", (gid,))
+    g = await db.fetchone("SELECT id, teacher_id, branch_id, lesson_days, lesson_time FROM groups WHERE id=?", (gid,))
     if not g or g["teacher_id"] != uid:
         return bad("Bu sizning guruhingiz emas", 403)
     t = await db.fetchone("SELECT self_checkin_enabled, ref_photo FROM teachers WHERE tg_id=?", (uid,))
     if not t or not t["self_checkin_enabled"]:
         return bad("Bu funksiya siz uchun yoqilmagan")
+    if not D.checkin_window_ok(g["lesson_days"], g["lesson_time"], D.today_local()):
+        return bad(f"Hozir dars vaqti emas. \"Men keldim\" faqat dars boshlanishidan "
+                   f"{D.CHECKIN_EARLY_MIN} daqiqa oldin va dars vaqtida mumkin.")
     if not t["ref_photo"]:
         return bad("Direktor hali namuna rasmingizni yuklamagan")
     b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (g["branch_id"],)) if g["branch_id"] else None
