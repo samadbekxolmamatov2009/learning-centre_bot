@@ -55,9 +55,9 @@ async def errors_mw(request, handler):
         return await handler(request)
     except web.HTTPException:
         raise
-    except Exception:
+    except Exception as e:
         log.exception("Veb xatosi: %s", request.path)
-        return web.json_response({"error": "Server xatosi"}, status=500)
+        return web.json_response({"error": f"Server xatosi: {e}"}, status=500)
 
 
 async def auth(request):
