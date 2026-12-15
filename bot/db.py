@@ -313,7 +313,8 @@ def _dec(c):
     if t == "float":
         return float(c["value"])
     if t == "blob":
-        return base64.b64decode(c["base64"])
+        s = c["base64"]
+        return base64.b64decode(s + "=" * (-len(s) % 4))  # Turso ba'zan "="paddingsiz qaytaradi
     return c["value"]
 
 
@@ -952,7 +953,8 @@ async def teacher_salary(db, teacher_id, month=None, branch_id=None):
     """Return (pay_type, pay_value, [(group, income, paid_count)], salary).
     branch_id berilsa, faqat shu filialdagi guruhlar bo'yicha hisoblanadi."""
     month = month or current_month()
-    t = await fetchone(db, "SELECT * FROM teachers WHERE tg_id=?", (teacher_id,))
+    t = await fetchone(db, "SELECT tg_id, pay_type, pay_value, registry_rate, low_pay_percent, "
+                       "self_checkin_enabled FROM teachers WHERE tg_id=?", (teacher_id,))
     if not t:
         return None
     rows, total = [], 0.0
