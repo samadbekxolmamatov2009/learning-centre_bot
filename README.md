@@ -420,3 +420,27 @@ adminni chalkashtirib, hatto haqiqiy (endigina qabul qilingan) o'quvchini xato/k
 yuborishiga sabab bo'lishi mumkin edi. Endi bu ikki holatda ham "qo'shilgan sana" bugungi kun sifatida va
 "kim qo'shgani" to'g'ri yozib qo'yiladi - endi faqat joriy oy uchun (agar hali to'lov kiritilmagan bo'lsa)
 odatdagidek 1 oylik qarzdorlik ko'rinadi, ortiqcha emas.
+
+## O'qituvchi o'zi joylashuv+selfi orqali davomat olishi (ixtiyoriy, har bir o'qituvchi uchun alohida)
+
+Direktor HR bo'limida o'qituvchini tahrirlashda "📍📷 O'zi joylashuv+rasm orqali davomat olsin" tugmachasini
+yoqib, o'sha o'qituvchining sifatli namuna rasmini yuklab qo'yishi mumkin. Shundan keyin, o'sha o'qituvchi
+o'zining guruhiga davomat olishga kirganda, avval "📍 Men keldim" ekrani chiqadi: u o'z selfisini oladi va
+tugmani bosadi - server ikkita narsani tekshiradi:
+
+1. **Joylashuv** - telefon GPS'i orqali yuborilgan koordinata guruh biriktirilgan filialning xaritadan
+   belgilangan nuqtasidan qancha uzoqligini hisoblaydi (`CHECKIN_RADIUS_M` - standart 300 metr). Uzoq bo'lsa
+   rad etiladi.
+2. **Yuz** - selfi Claude (AI)'ning ko'rish qobiliyati orqali direktor yuklagan namuna rasm bilan
+   solishtiriladi. Boshqa odam bo'lsa yoki yuz aniq ko'rinmasa rad etiladi. *(Bu professional biometrik
+   tizim emas - umumiy AI yordamida oddiy tekshiruv, lekin boshqa odam almashtirilgan holatni ushlab qolish
+   uchun yetarli.)*
+
+Ikkalasi ham o'tsagina shu kun shu guruh uchun davomat kiritish ochiladi ("Avval tasdiqlang" xabari bilan
+bloklanadi, aks holda). Filial joylashuvi direktor tomonidan "Filiallar" bo'limida xaritadan nuqta bosib
+belgilanadi. Bu funksiya yoqilmagan o'qituvchilarga hech qanday ta'sir qilmaydi - ular avvalgidek to'g'ridan
+to'g'ri davomat kirita oladi.
+
+**Diqqat (production uchun):** bu funksiya ishlashi uchun Render'da `ANTHROPIC_API_KEY` environment
+o'zgaruvchisi o'rnatilishi kerak (bo'lmasa, checkin "sozlanmagan" xatosi bilan rad etiladi). Xohlasa,
+`CHECKIN_RADIUS_M` orqali ruxsat etilgan masofani ham o'zgartirish mumkin (standart 300 metr).
