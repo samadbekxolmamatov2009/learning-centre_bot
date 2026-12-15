@@ -445,10 +445,11 @@ to'g'ri davomat kirita oladi.
 o'zgaruvchisi o'rnatilishi kerak (bo'lmasa, checkin "sozlanmagan" xatosi bilan rad etiladi). Xohlasa,
 `CHECKIN_RADIUS_M` orqali ruxsat etilgan masofani ham o'zgartirish mumkin (standart 300 metr).
 
-### Checkin faqat dars vaqtida, eslatma va kechikish xabari
+### Checkin faqat dars kunida, eslatma va kechikish xabari
 
-"Men keldim" faqat guruhning dars kuni, dars boshlanishidan 15 daqiqa oldindan dars vaqtidan 3 soat
-o'tgunga qadar qilinishi mumkin (guruhda dars kuni/vaqti belgilanmagan bo'lsa - cheklovsiz). Bundan tashqari:
+"Men keldim" faqat guruhning dars kuni qilinishi mumkin - o'sha kun davomida istalgan vaqtda (dars
+soatiga bog'liq emas; guruhda dars kuni belgilanmagan bo'lsa - cheklovsiz). Bundan tashqari, aniq dars
+vaqtiga bog'liq holda:
 
 - Dars boshlanishiga 10 daqiqa qolganda, agar o'qituvchi hali checkin qilmagan bo'lsa, botdan avtomatik
   eslatma keladi: "⏰ ... darsi N daqiqadan keyin boshlanadi. Iltimos, avval 📍 Men keldim orqali
