@@ -283,8 +283,7 @@ async def api_group_checkin_post(request):
     if not t or not t["self_checkin_enabled"]:
         return bad("Bu funksiya siz uchun yoqilmagan")
     if not D.checkin_window_ok(g["lesson_days"], g["lesson_time"], D.today_local()):
-        return bad(f"Hozir dars vaqti emas. \"Men keldim\" faqat dars boshlanishidan "
-                   f"{D.CHECKIN_EARLY_MIN} daqiqa oldin va dars vaqtida mumkin.")
+        return bad("Bugun bu guruh uchun dars kuni emas.")
     if not t["ref_photo"]:
         return bad("Direktor hali namuna rasmingizni yuklamagan")
     b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (g["branch_id"],)) if g["branch_id"] else None
