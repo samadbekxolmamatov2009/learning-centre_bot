@@ -11,7 +11,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from . import attendance as A
 from . import db as D
-from .config import WEBAPP_URL
+from .config import WEBAPP_URL, APP_BUILD
 from .pdfgen import attendance_pdf
 
 router = Router()
@@ -190,7 +190,7 @@ async def start(m: Message, db, state: FSMContext, bot: Bot):
         role = await D.get_role(db, m.from_user.id)
         try:  # chap pastdagi "Menu" tugmasi Mini App'ni ochadi
             await bot.set_chat_menu_button(chat_id=m.chat.id, menu_button=MenuButtonWebApp(
-                text="Davomat" if role == "teacher" else "Panel", web_app=WebAppInfo(url=f"{WEBAPP_URL}/app")))
+                text="Davomat" if role == "teacher" else "Panel", web_app=WebAppInfo(url=f"{WEBAPP_URL}/app?v={APP_BUILD}")))
         except Exception:
             pass
 
@@ -215,7 +215,7 @@ async def start_parent(m: Message, db, payload: str):
     text = f"👪 Siz <b>{s['last_name']} {s['first_name']}</b> ({gname}) ota-onasi sifatida bog'landingiz."
     if WEBAPP_URL:
         await m.answer(text, parse_mode="HTML", reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="👪 Farzandim haqida", web_app=WebAppInfo(url=f"{WEBAPP_URL}/parent"))]]))
+            InlineKeyboardButton(text="👪 Farzandim haqida", web_app=WebAppInfo(url=f"{WEBAPP_URL}/parent?v={APP_BUILD}"))]]))
     else:
         await m.answer(text, parse_mode="HTML")
 
@@ -987,8 +987,9 @@ async def my_salary_month(c: CallbackQuery, db):
 
 # ---------------- O'qituvchi: davomat (chat ichida; Mini App bo'lmasa shu ishlaydi) ----------------
 def webapp_markup(text="📝 Davomatni ochish", path=""):
+    sep = "&" if "?" in path else "?"
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text=text, web_app=WebAppInfo(url=f"{WEBAPP_URL}/app{path}"))]])
+        InlineKeyboardButton(text=text, web_app=WebAppInfo(url=f"{WEBAPP_URL}/app{path}{sep}v={APP_BUILD}"))]])
 
 
 @router.message(F.text == "📱 Ilovani ochish", ANYONE)

@@ -1,6 +1,11 @@
 import os
+import time
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
+# Har safar server qayta ishga tushganda (masalan Render'da yangi deploy bo'lganda) o'zgaradi -
+# Mini App havolasiga shu qo'shilib yuboriladi, shunda Telegram eski (keshlangan) sahifani emas,
+# har doim yangi kodni ko'rsatadi.
+APP_BUILD = str(int(time.time()))
 DIRECTOR_IDS = {int(x) for x in os.getenv("DIRECTOR_IDS", "").split(",") if x.strip()}
 DB_PATH = os.getenv("DB_PATH", "center.db")
 TURSO_URL = os.getenv("TURSO_DATABASE_URL", "")
