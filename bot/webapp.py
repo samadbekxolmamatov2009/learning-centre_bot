@@ -160,10 +160,21 @@ async def api_me(request):
         tg_rows = await db.fetchall("SELECT id, name, lesson_days, lesson_time FROM groups "
                                     "WHERE teacher_id=? AND archived=0 ORDER BY name", (uid,))
         teaching_groups = [group_out(g) for g in tg_rows]
+    is_assistant = role == "teacher" and await D.is_assistant(db, uid)
+    self_checkin_enabled = False
+    self_checkin_branches = []
+    if role == "teacher" and not is_assistant:
+        t = await db.fetchone("SELECT self_checkin_enabled FROM teachers WHERE tg_id=?", (uid,))
+        self_checkin_enabled = bool(t and t["self_checkin_enabled"])
+        if self_checkin_enabled:
+            self_checkin_branches = [dict(b) for b in await db.fetchall(
+                "SELECT DISTINCT b.id, b.name FROM groups g JOIN branches b ON b.id=g.branch_id "
+                "WHERE g.teacher_id=? AND g.archived=0 ORDER BY b.name", (uid,))]
     return web.json_response({
         "role": role, "name": name, "today": today,
-        "is_assistant": role == "teacher" and await D.is_assistant(db, uid),
+        "is_assistant": is_assistant,
         "also_teaches": also_teaches, "teaching_groups": teaching_groups,
+        "self_checkin_enabled": self_checkin_enabled, "self_checkin_branches": self_checkin_branches,
         "groups": [group_out(g) for g in groups]})
 
 
@@ -179,8 +190,8 @@ async def _checkin_status(db, g, uid, role, day, today):
     if not D.checkin_window_ok(g["lesson_days"], g["lesson_time"], day):
         return False, True
     done = await db.fetchone(
-        "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND group_id=? AND day=?",
-        (g["teacher_id"], g["id"], day.isoformat()))
+        "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND day=?",
+        (g["teacher_id"], day.isoformat()))
     return True, bool(done)
 
 
@@ -300,6 +311,58 @@ async def api_group_checkin_post(request):
         "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo) VALUES(?,?,?,?,?) "
         "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, photo=excluded.photo",
         (uid, gid, today, dist, photo))
+    return web.json_response({"ok": True})
+
+
+async def api_self_checkin_post(request):
+    """Alohida 'O'zimni davomat qilish' bo'limi: o'qituvchi biror guruhni ochmasdan,
+    o'zi filialini tanlab, joylashuvi va selfisi orqali tasdiqlaydi - bu shu kungi
+    barcha guruhlari uchun 'Men keldim' talabini birdaniga qondiradi."""
+    uid, role, _ = await auth(request)
+    if role != "teacher":
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    if await D.is_assistant(db, uid):
+        return bad("Bu funksiya faqat o'qituvchining o'zi uchun", 403)
+    try:
+        body = await request.json()
+        branch_id = int(body["branch_id"])
+        lat, lng = float(body["lat"]), float(body["lng"])
+        photo = base64.b64decode(body["photo"])
+        assert photo
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    try:
+        t = await db.fetchone("SELECT self_checkin_enabled, ref_photo FROM teachers WHERE tg_id=?", (uid,))
+    except Exception:
+        log.exception("Namuna rasmni o'qishda xato: %s", uid)
+        return bad("Namuna rasmda texnik xato bor, direktordan uni qayta yuklashini so'rang")
+    if not t or not t["self_checkin_enabled"]:
+        return bad("Bu funksiya siz uchun yoqilmagan")
+    if not t["ref_photo"]:
+        return bad("Direktor hali namuna rasmingizni yuklamagan")
+    groups = await db.fetchall(
+        "SELECT id, lesson_days, lesson_time FROM groups WHERE teacher_id=? AND branch_id=? AND archived=0",
+        (uid, branch_id))
+    if not groups:
+        return bad("Siz bu filialda dars bermaysiz")
+    today = D.today_local()
+    gid = next((g["id"] for g in groups if D.checkin_window_ok(g["lesson_days"], g["lesson_time"], today)), None)
+    if gid is None:
+        return bad("Bugun bu filialdagi guruhlaringiz uchun dars kuni emas.")
+    b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (branch_id,))
+    dist = None
+    if b and b["lat"] is not None and b["lng"] is not None:
+        dist = D.haversine_m(lat, lng, b["lat"], b["lng"])
+        if dist > CHECKIN_RADIUS_M:
+            return bad(f"Siz filialdan juda uzoqdasiz ({round(dist)} m). Filial yaqinida qayta urinib ko'ring.")
+    matched, note = await FV.verify_same_person(t["ref_photo"], photo)
+    if not matched:
+        return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
+    await db.execute(
+        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, photo=excluded.photo",
+        (uid, gid, today.isoformat(), dist, photo))
     return web.json_response({"ok": True})
 
 
@@ -2380,6 +2443,7 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_patch("/api/teachers/{tid}", api_teacher_patch)
     app.router.add_post("/api/teachers/{tid}/ref-photo", api_teacher_ref_photo_post)
     app.router.add_post("/api/groups/{gid}/checkin", api_group_checkin_post)
+    app.router.add_post("/api/self-checkin", api_self_checkin_post)
     app.router.add_delete("/api/teachers/{tid}", api_teacher_delete)
     app.router.add_get("/api/teachers/{tid}/assistants", api_assistants_get)
     app.router.add_post("/api/teachers/{tid}/assistants", api_assistant_post)

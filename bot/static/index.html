@@ -182,7 +182,8 @@ const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch
   cert:{view:'groups', groups:[], group:null, students:[], subjects:[], grades:[], detail:null, detailCerts:[],
         has189:false, pickSubject:null, detailBack:'list', graduated:null},
   leads:{view:'list', filter:'open', items:[], branches:[], groups:null, detail:null, form:null,
-        declineOpen:false, convertOpen:false, stats:null, trialOpen:false}};
+        declineOpen:false, convertOpen:false, stats:null, trialOpen:false},
+  sci:{branchId:null, photo:null, busy:false, err:'', done:false}};
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmtDay = d => d.slice(8,10) + '.' + d.slice(5,7);
@@ -388,6 +389,54 @@ function rowHtml(s) {
         return `<span class="h ${st || 'none'}">${fmtDay(d)} ${wd(d)} ${st ? ST[st].i : '▫️'}</span>`; }).join('') : "Hali davomat yo'q"}</div>
       <div style="margin-top:8px">${allMiss.length ? 'Kelmagan kunlari: <b style="color:var(--no)">' + allMiss.join(', ') + '</b>' : "Hammasiga kelgan 👍"}</div></div>` : ''}
   </div>`;
+}
+/* ---------- o'zimni davomat qilish (alohida bo'lim) ---------- */
+function openSelfCheckin() {
+  S.tab = 'selfci'; S.view = 'selfci';
+  S.sci = {branchId: S.me.self_checkin_branches.length === 1 ? S.me.self_checkin_branches[0].id : null,
+           photo: null, busy: false, err: '', done: false};
+  render();
+}
+async function doSelfCheckin() {
+  if (!S.sci.photo || !S.sci.branchId) return;
+  S.sci.busy = true; S.sci.err = ''; render();
+  try {
+    const loc = await getLocation();
+    await api('/api/self-checkin', {method:'POST', body: JSON.stringify({
+      branch_id: S.sci.branchId, lat: loc.lat, lng: loc.lng, photo: S.sci.photo})});
+    haptic('medium');
+    S.sci.done = true; S.sci.busy = false;
+    render();
+  } catch (e) {
+    S.sci.busy = false; S.sci.err = e.message || "Xatolik yuz berdi";
+    render();
+  }
+}
+function viewSelfCheckin() {
+  const branches = S.me.self_checkin_branches || [];
+  if (S.sci.done) {
+    return `<div class="top"><h1 style="padding-top:0">O'zimni davomat qilish</h1></div>
+      <div class="checkin-wrap"><div class="ci">✅</div>
+        <h2 style="margin:0 0 6px">Tasdiqlandingiz!</h2>
+        <div class="sub">Bugungi davomatingiz qabul qilindi. Endi guruhlaringizda davomat olishingiz mumkin.</div>
+        <button class="primary" style="width:100%;margin-top:16px" data-act="selfci-again">🔄 Yana davomat qilish</button>
+      </div>${tabs()}`;
+  }
+  return `<div class="top"><h1 style="padding-top:0">O'zimni davomat qilish</h1>${notifBell()}</div>
+    <div class="checkin-wrap">
+      <div class="ci">📍📷</div>
+      <div class="sub">Qaysi filialga keldingizni tanlang, selfi oling - joylashuvingiz va yuzingiz tekshiriladi.</div>
+      <div class="field" style="margin-top:14px;text-align:left"><label>Filial</label>
+        <select id="sci_branch" ${S.sci.busy ? 'disabled' : ''}>
+          <option value="">— tanlang —</option>
+          ${branches.map(b => `<option value="${b.id}" ${S.sci.branchId === b.id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}
+        </select></div>
+      <input type="file" accept="image/*" capture="user" id="sci_photo_file" class="checkin-cam">
+      ${S.sci.photo ? `<img class="checkin-shot" src="data:image/jpeg;base64,${S.sci.photo}">` : ''}
+      <button class="abtn" style="width:100%;margin-top:14px" data-act="selfci-photo-pick" ${S.sci.busy ? 'disabled' : ''}>${S.sci.photo ? '🔄 Rasmni qayta olish' : '📷 Selfi olish'}</button>
+      ${S.sci.err ? `<div class="notice" style="margin-top:10px">${esc(S.sci.err)}</div>` : ''}
+      <button class="primary" style="width:100%;margin-top:16px" data-act="selfci-submit" ${!S.sci.photo || !S.sci.branchId || S.sci.busy ? 'disabled' : ''}>${S.sci.busy ? 'Tekshirilmoqda…' : '📍 Davomatni olish'}</button>
+    </div>${tabs()}`;
 }
 function viewCheckin() {
   const a = S.att;
@@ -2298,8 +2347,10 @@ function tabs() {
   const hrTab = S.me.role !== 'teacher' ? `<button class="${S.tab === 'hr' ? 'on' : ''}" data-act="tab" data-tab="hr"><span>👨‍🏫</span>Xodimlar</button>` : '';
   const certTab = `<button class="${S.tab === 'cert' ? 'on' : ''}" data-act="tab" data-tab="cert"><span>🎓</span>Sertifikat</button>`;
   const leadsTab = staff ? `<button class="${S.tab === 'leads' ? 'on' : ''}" data-act="tab" data-tab="leads"><span>🧲</span>Lidlar</button>` : '';
+  const selfciTab = S.me.self_checkin_enabled
+    ? `<button class="${S.tab === 'selfci' ? 'on' : ''}" data-act="tab" data-tab="selfci"><span>📍</span>O'zim</button>` : '';
   return `<div class="tabs">${first}${myGroupsTab}
-    <button class="${S.tab === 'stu' ? 'on' : ''}" data-act="tab" data-tab="stu"><span>👥</span>O'quvchilar</button>${certTab}${salTab}${leadsTab}${hrTab}</div>`;
+    <button class="${S.tab === 'stu' ? 'on' : ''}" data-act="tab" data-tab="stu"><span>👥</span>O'quvchilar</button>${certTab}${salTab}${selfciTab}${leadsTab}${hrTab}</div>`;
 }
 const STU_VIEWS = {groups: viewStuGroups, list: viewStuList, form: viewStuForm, detail: viewStuDetail, gform: viewStuGroupForm, gedit: viewGroupEdit};
 function render() {
@@ -2317,6 +2368,7 @@ function render() {
   else if (S.view === 'rank') html = viewRanking();
   else if (S.view === 'leads') html = LEADS_VIEWS[S.leads.view]() + (S.leads.view === 'list' ? tabs() : '');
   else if (S.view === 'mygroups') html = viewMyGroups() + tabs();
+  else if (S.view === 'selfci') html = viewSelfCheckin();
   else if (S.view === 'archive') html = S.archive.view === 'detail' ? viewArchiveDetail() : viewArchiveList();
   else html = viewGroups() + tabs();
   const focusEl = document.activeElement;
@@ -2394,6 +2446,7 @@ document.addEventListener('click', e => {
     else if (t.dataset.tab === 'cert') loadCertTab();
     else if (t.dataset.tab === 'leads') loadLeadsTab();
     else if (t.dataset.tab === 'mygroups') { S.view = 'mygroups'; render(); }
+    else if (t.dataset.tab === 'selfci') openSelfCheckin();
     else { S.view = 'groups'; render(); }
   }
   else if (act === 'cycle') {
@@ -2467,6 +2520,9 @@ document.addEventListener('click', e => {
   else if (act === 'hr-teacher-photo-pick') document.getElementById('t_ref_photo_file').click();
   else if (act === 'checkin-photo-pick') document.getElementById('checkin_photo_file').click();
   else if (act === 'checkin-submit') doCheckin();
+  else if (act === 'selfci-photo-pick') document.getElementById('sci_photo_file').click();
+  else if (act === 'selfci-submit') doSelfCheckin();
+  else if (act === 'selfci-again') { S.sci = {branchId: S.sci.branchId, photo: null, busy: false, err: '', done: false}; render(); }
   else if (act === 'hr-admin-add') hrNewAdmin();
   else if (act === 'hr-admin-open') hrOpenAdmin(id);
   else if (act === 'hr-admin-save') hrSaveAdmin();
@@ -2581,6 +2637,10 @@ document.addEventListener('change', e => {
   else if (e.target.id === 'checkin_photo_file' && e.target.files[0]) {
     fileToJpegBase64(e.target.files[0], 700).then(b64 => { S.ci.photo = b64; S.ci.err = ''; render(); }).catch(e => { S.ci.err = e.message; render(); });
   }
+  else if (e.target.id === 'sci_photo_file' && e.target.files[0]) {
+    fileToJpegBase64(e.target.files[0], 700).then(b64 => { S.sci.photo = b64; S.sci.err = ''; render(); }).catch(e => { S.sci.err = e.message; render(); });
+  }
+  else if (e.target.id === 'sci_branch') { S.sci.branchId = e.target.value ? Number(e.target.value) : null; render(); }
 });
 document.addEventListener('input', e => {
   if (e.target.dataset && e.target.dataset.examScore) { S.exam.scores[Number(e.target.dataset.examScore)] = e.target.value; return; }

@@ -460,3 +460,20 @@ vaqtiga bog'liq holda:
 
 Har ikkisi ham bir kun ichida bir marta yuboriladi (qayta-qayta yubormaydi). Bu funksiya "O'zi davomat
 olish" yoqilgan o'qituvchilarga tegishli - oddiy o'qituvchilarga ta'sir qilmaydi.
+
+### Alohida "O'zimni davomat qilish" bo'limi
+
+Yuqoridagi "Men keldim" ekrani biror guruhning davomat sahifasiga kirilganda chiqadi. Bundan tashqari,
+"O'zi davomat olish" yoqilgan har bir o'qituvchi uchun pastki menyuda alohida **"📍 O'zim"** bo'limi ham
+chiqadi - bu yerda o'qituvchi biror guruhni ochmasdan, to'g'ridan-to'g'ri:
+
+1. Qaysi **filialga** kelganini tanlaydi (ro'yxatda faqat o'zi dars beradigan filiallar chiqadi; agar
+   bitta filialda dars bersa, u avtomatik tanlanadi),
+2. "📷 Selfi olish" orqali rasmga tushadi,
+3. "📍 Davomatni olish" tugmasini bosadi - joylashuvi (agar filial joylashuvi belgilangan bo'lsa) va yuzi
+   yuqoridagi kabi tekshiriladi.
+
+Muvaffaqiyatli bo'lsa, bu bitta harakat **o'sha kungi barcha guruhlari** uchun "Men keldim" talabini
+birdaniga qondiradi (har bir guruhga alohida kirib checkin qilish shart emas) - shundan keyin istalgan
+guruhida to'g'ridan-to'g'ri davomat olishi mumkin. Bu bo'lim faqat o'qituvchining o'ziga tegishli -
+yordamchilar (assistentlar) uning o'rniga bu orqali davomat qila olmaydi.
