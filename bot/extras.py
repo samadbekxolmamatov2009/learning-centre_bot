@@ -298,13 +298,16 @@ async def check_attendance_reminders(bot: Bot, db):
 
 CHECKIN_REMIND_BEFORE_MIN = 10  # dars boshlanishidan necha daqiqa oldin "Men keldim" eslatmasi
 CHECKIN_LATE_AFTER_MIN = 10     # dars boshlangandan necha daqiqa o'tib ham checkin bo'lmasa direktorga xabar
+CHECKIN_ABSENT_AFTER_MIN = 60   # shuncha daqiqa o'tib ham checkin bo'lmasa - davomat hisobotida "kelmagan" deb yoziladi
 
 
 async def check_teacher_checkin_reminders(bot: Bot, db):
     """'O'zi davomat olish' yoqilgan o'qituvchilarga: (1) dars boshlanishidan
     CHECKIN_REMIND_BEFORE_MIN daqiqa oldin "📍 Men keldim" qilishni eslatadi, (2) dars
     boshlangandan CHECKIN_LATE_AFTER_MIN daqiqa o'tib ham checkin qilinmagan bo'lsa,
-    admin/direktorga o'sha o'qituvchi darsga necha daqiqa kechikkani haqida xabar yuboradi."""
+    admin/direktorga o'sha o'qituvchi darsga necha daqiqa kechikkani haqida xabar yuboradi,
+    (3) CHECKIN_ABSENT_AFTER_MIN daqiqa o'tib ham checkin bo'lmasa, xodimlar davomati
+    hisobotida shu kun uchun "kelmagan" deb belgilanadi."""
     now = D.now_local()
     today = now.date().isoformat()
     weekday = str(now.isoweekday())
@@ -326,8 +329,8 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
         until_start = (start - now).total_seconds() / 60
         late = -until_start
         done = await db.fetchone(
-            "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND group_id=? AND day=?",
-            (g["teacher_id"], g["id"], today))
+            "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND day=? AND status<>'absent'",
+            (g["teacher_id"], today))
         if done:
             continue
         if 0 <= until_start <= CHECKIN_REMIND_BEFORE_MIN:
@@ -340,6 +343,10 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
                                            "\"📍 Men keldim\" orqali o'zingizni tasdiqlang.")
                 except Exception:
                     log.warning("Checkin eslatmasi yuborilmadi: %s", g["teacher_id"])
+        elif late >= CHECKIN_ABSENT_AFTER_MIN:
+            await db.execute(
+                "INSERT OR IGNORE INTO teacher_checkins(teacher_id, group_id, day, status) VALUES(?,?,?,'absent')",
+                (g["teacher_id"], g["id"], today))
         elif late >= CHECKIN_LATE_AFTER_MIN:
             key = f"ckinlate-{g['id']}-{today}"
             if not await db.fetchone("SELECT 1 FROM notices WHERE key=?", (key,)):

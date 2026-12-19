@@ -175,7 +175,8 @@ const S = {me:null, view:'groups', tab:'groups', att:null, dash:null, dashBranch
   rank:{loading:false, data:null, branch:null},
   xport:{busy:false, error:'', month:null},
   hr:{view:'home', teachers:[], admins:[], branches:[], registry:null, orphans:null, toast:'', tform:null, aform:null, bform:null,
-      assistTeacherId:null, assistTeacherName:'', assistants:null, assistAddOpen:false, q:''},
+      assistTeacherId:null, assistTeacherName:'', assistants:null, assistAddOpen:false, q:'',
+      attend:{month:null, data:null, loading:false, teacherId:null, teacherName:'', detail:null}},
   archive:{view:'list', students:null, q:'', detail:null, pay:null, att:null, exam:null, certs:null},
   notif:{count:0, items:null, loading:false, from:null},
   exam:{view:'list', groupId:null, groupName:'', list:[], loading:false, form:null, detail:null, students:[], scores:{}, grades:{}, gradeOptions:[], toast:'', notLinked:null},
@@ -770,6 +771,52 @@ function viewHrAssistants() {
       <button class="primary" data-act="assist-save" ${S.busy ? 'disabled' : ''}>Qo'shish</button>
     </div>` : ''}`;
 }
+/* ---------- xodimlar davomati hisoboti ---------- */
+async function loadStaffAttendance(month) {
+  S.hr.view = 'attend'; S.hr.attend.teacherId = null; S.hr.attend.detail = null;
+  S.hr.attend.loading = true; render();
+  try {
+    const d = await api('/api/staff-attendance' + (month ? `?month=${month}` : ''));
+    S.hr.attend.data = d; S.hr.attend.month = d.month;
+  } catch (e) { S.hr.attend.data = null; alert(e.message); S.hr.view = 'home'; }
+  S.hr.attend.loading = false; render();
+}
+async function openStaffAttendanceDetail(tid, name) {
+  S.hr.attend.teacherId = tid; S.hr.attend.teacherName = name || ''; S.hr.attend.detail = null; render();
+  try {
+    const d = await api(`/api/staff-attendance/${tid}?month=${S.hr.attend.month}`);
+    S.hr.attend.detail = d;
+  } catch (e) { alert(e.message); S.hr.attend.teacherId = null; }
+  render();
+}
+const ATTEND_ST = {present: {i: '✅', n: "O'z vaqtida"}, late: {i: '🕒', n: 'Kech qoldi'},
+                   absent: {i: '❌', n: 'Kelmadi'}, pending: {i: '▫️', n: 'Hali tugamagan'}};
+function viewHrAttend() {
+  const a = S.hr.attend;
+  if (a.teacherId) {
+    const d = a.detail;
+    return `<div class="top"><button class="back" data-act="attend-detail-back">‹</button><h1>${esc(a.teacherName)}</h1></div>
+      <div class="sub" style="margin-top:-6px">${esc(a.month)}</div>
+      ${!d ? '<div class="spin" style="margin:60px auto"></div>' : `<div class="list" style="margin-top:12px">
+        ${d.days.map(x => `<div class="srow-row">
+            <div class="who"><div class="name">${fmtDay(x.day)} ${esc(x.weekday)}</div></div>
+            <span class="badge ${x.status === 'present' ? 'done' : ''}" style="${x.status === 'absent' ? 'background:var(--no-bg);color:var(--no)' : ''}">
+              ${ATTEND_ST[x.status].i} ${ATTEND_ST[x.status].n}</span></div>`).join('') ||
+          '<div class="empty">Bu oyda dars kuni yo\'q</div>'}</div>`}`;
+  }
+  const months = monthsBack(6);
+  const month = a.month || months[0];
+  const chips = months.map(m => `<button class="dchip ${m === month ? 'on' : ''}" data-act="attend-month" data-month="${m}">${m}</button>`).join('');
+  return `<div class="top"><button class="back" data-act="hr-back">‹</button><h1>📅 Xodimlar davomati</h1></div>
+    <div class="strip">${chips}</div>
+    ${a.loading || !a.data ? '<div class="spin" style="margin:60px auto"></div>' : `
+      <div class="sub" style="margin-top:4px">"O'zi davomat olish" yoqilgan xodimlar uchun - tanlangan oyda
+        tugagan dars kunlari bo'yicha.</div>
+      <div class="list" style="margin-top:10px">${a.data.teachers.map(t => `<div class="srow-row" data-act="attend-open" data-id="${t.id}" data-name="${esc(t.name)}">
+          <div class="who"><div class="name">${esc(t.name)}</div>
+            <div class="meta">${t.total ? `${t.pct}% davomat · 🕒 ${t.late} kech · ❌ ${t.absent} kelmagan (jami ${t.total} kun)` : "Bu oyda hali dars kuni o'tmagan"}</div></div>
+          <span class="sub">▸</span></div>`).join('') || '<div class="empty">"O\'zi davomat olish" yoqilgan xodim yo\'q</div>'}</div>`}`;
+}
 function salaryKpis(d, editable) {
   const advance = d.advance || 0;
   const net = d.net_total !== undefined ? d.net_total : d.total;
@@ -991,7 +1038,10 @@ function viewHrHome() {
             data-id="${t.id}" data-name="${esc(t.name)}">👥</button>
           <button class="iconbtn" style="width:40px;height:40px;font-size:16px" data-act="hr-teacher-salary"
             data-id="${t.id}" data-name="${esc(t.name)}">💰</button>
-        </div>`).join('') || `<div class="empty">${q ? 'Topilmadi' : "O'qituvchilar yo'q"}</div>`}</div>`;
+        </div>`).join('') || `<div class="empty">${q ? 'Topilmadi' : "O'qituvchilar yo'q"}</div>`}</div>
+      <button class="gcard" data-act="hr-attend-open" style="margin-top:12px">
+        <div><div class="t">📅 Xodimlar davomati</div>
+        <div class="sub">"O'zi davomat olish" yoqilgan xodimlarning oylik dars davomati hisoboti</div></div></button>`;
   }
   return `<h1>👨‍🏫 Xodimlar</h1>
     ${h.toast ? `<div class="toast">${esc(h.toast)}</div>` : ''}
@@ -1029,6 +1079,9 @@ function viewHrHome() {
         <span class="sub">▸</span></div>`).join('') || '<div class="empty">Filiallar yo\'q</div>'}</div>
     <button class="gcard" data-act="hr-branch-add" style="border:1.5px dashed var(--line);background:transparent;margin-top:8px">
       <div class="t">➕ Yangi filial</div></button>
+    <button class="gcard" data-act="hr-attend-open" style="margin-top:12px">
+      <div><div class="t">📅 Xodimlar davomati</div>
+      <div class="sub">"O'zi davomat olish" yoqilgan xodimlarning oylik dars davomati hisoboti</div></div></button>
     <button class="gcard" data-act="archive-open" style="margin-top:12px">
       <div><div class="t">🗄 Arxivlangan o'quvchilar</div>
       <div class="sub">O'chirilgan o'quvchilarning ma'lumotlari (to'lov, davomat, nazorat tarixi) saqlanadi</div></div></button>
@@ -1291,7 +1344,7 @@ async function hrDeleteOrphans() {
   } catch (e) { alert(e.message); }
   S.busy = false; render();
 }
-const HR_VIEWS = {home: viewHrHome, tform: viewHrTeacherForm, aform: viewHrAdminForm, bform: viewHrBranchForm, assist: viewHrAssistants};
+const HR_VIEWS = {home: viewHrHome, tform: viewHrTeacherForm, aform: viewHrAdminForm, bform: viewHrBranchForm, assist: viewHrAssistants, attend: viewHrAttend};
 
 function hrOpenTeacher(id) {
   const t = S.hr.teachers.find(x => x.id === id);
@@ -2564,6 +2617,10 @@ document.addEventListener('click', e => {
   else if (act === 'assist-add-toggle') { S.hr.assistAddOpen = !S.hr.assistAddOpen; render(); }
   else if (act === 'assist-save') addAssistant();
   else if (act === 'assist-del') deleteAssistant(id);
+  else if (act === 'hr-attend-open') loadStaffAttendance();
+  else if (act === 'attend-month') loadStaffAttendance(t.dataset.month);
+  else if (act === 'attend-open') openStaffAttendanceDetail(id, t.dataset.name);
+  else if (act === 'attend-detail-back') { S.hr.attend.teacherId = null; S.hr.attend.detail = null; render(); }
   else if (act === 'exam-open-list') openExamList(S.stu.group.id, S.stu.group.name);
   else if (act === 'exam-back') examBack();
   else if (act === 'exam-new') { S.exam.form = {title:'', max_score:'', day: S.me.today}; S.exam.toast = ''; S.exam.view = 'form'; render(); }
