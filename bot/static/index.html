@@ -1192,9 +1192,14 @@ function viewHrTeacherForm() {
       <select class="input" id="t_branch"><option value="">— tanlanmagan —</option>${S.hr.branches.map(b =>
         `<option value="${b.id}" ${b.id == f.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
     ${isEdit ? `<div class="field"><label>📍📷 Joylashuv+rasm orqali davomat ("Men keldim")</label>
-      <label class="sub">${f.has_ref_photo ? "✅ Namuna rasm yuklangan - shu bo'yicha avtomatik \"Men keldim\" talab qilinadi. Boshqasiga almashtirish uchun qayta yuklang" : "⚠️ Namuna rasm yuklanmagan - yuklasangiz, shu zahoti bu funksiya avtomatik yoqiladi"}</label>
+      <label class="sub">${f.has_ref_photo ? "✅ Asosiy namuna rasm yuklangan - shu bo'yicha avtomatik \"Men keldim\" talab qilinadi. Boshqasiga almashtirish uchun qayta yuklang" : "⚠️ Asosiy namuna rasm yuklanmagan - yuklasangiz, shu zahoti bu funksiya avtomatik yoqiladi"}</label>
         <input type="file" accept="image/*" id="t_ref_photo_file" style="display:none">
-        <button type="button" class="abtn" style="width:100%;margin-top:6px" data-act="hr-teacher-photo-pick">📷 Namuna rasm yuklash</button></div>` : ''}
+        <button type="button" class="abtn" style="width:100%;margin-top:6px" data-act="hr-teacher-photo-pick">📷 Asosiy namuna rasm (old tomondan)</button></div>
+      <div class="field"><label class="sub">Aniqlikni oshirish uchun (ixtiyoriy, telefonda Face ID sozlashdagi kabi) - qo'shimcha burchaklardan ham rasm qo'shing:</label>
+        <input type="file" accept="image/*" id="t_ref_photo_left_file" style="display:none">
+        <button type="button" class="abtn" style="width:100%;margin-top:6px" data-act="hr-teacher-photo-pick-left">📷 ${f.has_ref_photo_left ? '✅ Chap tomondan (qayta yuklash)' : 'Chap tomondan (ixtiyoriy)'}</button>
+        <input type="file" accept="image/*" id="t_ref_photo_right_file" style="display:none">
+        <button type="button" class="abtn" style="width:100%;margin-top:6px" data-act="hr-teacher-photo-pick-right">📷 ${f.has_ref_photo_right ? '✅ O\'ng tomondan (qayta yuklash)' : "O'ng tomondan (ixtiyoriy)"}</button></div>` : ''}
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
       <button class="primary" data-act="hr-teacher-save" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>
     ${isEdit ? `<button class="abtn danger" style="width:100%;margin-top:20px" data-act="hr-teacher-del" data-id="${f.id}">🗑 O'qituvchini o'chirish</button>` : ''}`;
@@ -1350,7 +1355,7 @@ function hrOpenTeacher(id) {
   if (!t) return;
   S.hr.tform = {mode:'edit', id, name:t.name, pay_type:t.pay_type, pay_value:t.pay_value,
     registry_rate:t.registry_rate, low_pay_percent:t.low_pay_percent, branch_id:t.branch_id || '', regBranches:null,
-    has_ref_photo:t.has_ref_photo};
+    has_ref_photo:t.has_ref_photo, has_ref_photo_left:t.has_ref_photo_left, has_ref_photo_right:t.has_ref_photo_right};
   S.hr.toast = ''; S.hr.view = 'tform'; render();
   api(`/api/teachers/${id}/registry-branches`).then(d => {
     if (S.hr.tform && S.hr.tform.id === id) { S.hr.tform.regBranches = d.branches; render(); }
@@ -1408,15 +1413,19 @@ async function hrSaveTeacher() {
   } catch (e) { alert(e.message); }
   S.busy = false; render();
 }
-async function hrUploadRefPhoto(tid, file) {
+async function hrUploadRefPhoto(tid, file, angle='front') {
   if (!file) return;
   S.busy = true; render();
   try {
     const photo = await fileToJpegBase64(file, 1024);
-    await api(`/api/teachers/${tid}/ref-photo`, {method:'POST', body: JSON.stringify({photo})});
+    await api(`/api/teachers/${tid}/ref-photo`, {method:'POST', body: JSON.stringify({photo, angle})});
     haptic('medium');
     S.hr.toast = '✅ Namuna rasm yuklandi';
-    if (S.hr.tform && S.hr.tform.id === tid) S.hr.tform.has_ref_photo = true;
+    if (S.hr.tform && S.hr.tform.id === tid) {
+      if (angle === 'left') S.hr.tform.has_ref_photo_left = true;
+      else if (angle === 'right') S.hr.tform.has_ref_photo_right = true;
+      else S.hr.tform.has_ref_photo = true;
+    }
     await refreshStaff();
   } catch (e) { alert(e.message); }
   S.busy = false; render();
@@ -2569,6 +2578,8 @@ document.addEventListener('click', e => {
   else if (act === 'hr-teacher-save') hrSaveTeacher();
   else if (act === 'hr-teacher-del') hrDeleteTeacher(Number(t.dataset.id));
   else if (act === 'hr-teacher-photo-pick') document.getElementById('t_ref_photo_file').click();
+  else if (act === 'hr-teacher-photo-pick-left') document.getElementById('t_ref_photo_left_file').click();
+  else if (act === 'hr-teacher-photo-pick-right') document.getElementById('t_ref_photo_right_file').click();
   else if (act === 'checkin-photo-pick') document.getElementById('checkin_photo_file').click();
   else if (act === 'checkin-submit') doCheckin();
   else if (act === 'selfci-photo-pick') document.getElementById('sci_photo_file').click();
@@ -2687,7 +2698,13 @@ document.addEventListener('change', e => {
     render();
   }
   else if (e.target.id === 't_ref_photo_file' && e.target.files[0]) {
-    hrUploadRefPhoto(S.hr.tform.id, e.target.files[0]);
+    hrUploadRefPhoto(S.hr.tform.id, e.target.files[0], 'front');
+  }
+  else if (e.target.id === 't_ref_photo_left_file' && e.target.files[0]) {
+    hrUploadRefPhoto(S.hr.tform.id, e.target.files[0], 'left');
+  }
+  else if (e.target.id === 't_ref_photo_right_file' && e.target.files[0]) {
+    hrUploadRefPhoto(S.hr.tform.id, e.target.files[0], 'right');
   }
   else if (e.target.id === 'checkin_photo_file' && e.target.files[0]) {
     fileToJpegBase64(e.target.files[0], 1024).then(b64 => { S.ci.photo = b64; S.ci.err = ''; render(); }).catch(e => { S.ci.err = e.message; render(); });

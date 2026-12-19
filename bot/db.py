@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS teachers(
     registry_rate INTEGER NOT NULL DEFAULT 0,
     low_pay_percent INTEGER NOT NULL DEFAULT 40,
     self_checkin_enabled INTEGER NOT NULL DEFAULT 0,
-    ref_photo BLOB);
+    ref_photo BLOB, ref_photo_left BLOB, ref_photo_right BLOB);
 CREATE TABLE IF NOT EXISTS branches(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
     debt_floor_month TEXT NOT NULL DEFAULT '',
@@ -190,6 +190,10 @@ class Database:
             await self.execute("ALTER TABLE teachers ADD COLUMN self_checkin_enabled INTEGER NOT NULL DEFAULT 0")
         if "ref_photo" not in tcols:
             await self.execute("ALTER TABLE teachers ADD COLUMN ref_photo BLOB")
+        if "ref_photo_left" not in tcols:
+            await self.execute("ALTER TABLE teachers ADD COLUMN ref_photo_left BLOB")
+        if "ref_photo_right" not in tcols:
+            await self.execute("ALTER TABLE teachers ADD COLUMN ref_photo_right BLOB")
         ucols = [r["name"] for r in await self.fetchall("PRAGMA table_info(users)")]
         if "branch_id" not in ucols:
             await self.execute("ALTER TABLE users ADD COLUMN branch_id INTEGER")
