@@ -421,12 +421,12 @@ yuborishiga sabab bo'lishi mumkin edi. Endi bu ikki holatda ham "qo'shilgan sana
 "kim qo'shgani" to'g'ri yozib qo'yiladi - endi faqat joriy oy uchun (agar hali to'lov kiritilmagan bo'lsa)
 odatdagidek 1 oylik qarzdorlik ko'rinadi, ortiqcha emas.
 
-## O'qituvchi o'zi joylashuv+selfi orqali davomat olishi (ixtiyoriy, har bir o'qituvchi uchun alohida)
+## O'qituvchi o'zi joylashuv+selfi orqali davomat olishi (har bir xodim uchun avtomatik)
 
-Direktor HR bo'limida o'qituvchini tahrirlashda "📍📷 O'zi joylashuv+rasm orqali davomat olsin" tugmachasini
-yoqib, o'sha o'qituvchining sifatli namuna rasmini yuklab qo'yishi mumkin. Shundan keyin, o'sha o'qituvchi
-o'zining guruhiga davomat olishga kirganda, avval "📍 Men keldim" ekrani chiqadi: u o'z selfisini oladi va
-tugmani bosadi - server ikkita narsani tekshiradi:
+Direktor HR bo'limida o'qituvchini tahrirlashda uning sifatli namuna rasmini yuklab qo'yadi. Alohida
+yoqish/o'chirish tugmasi yo'q - namuna rasm yuklangan zahoti, shu xodim uchun bu funksiya avtomatik
+ishga tushadi. Shundan keyin, o'sha o'qituvchi o'zining guruhiga davomat olishga kirganda, avval
+"📍 Men keldim" ekrani chiqadi: u o'z selfisini oladi va tugmani bosadi - server ikkita narsani tekshiradi:
 
 1. **Joylashuv** - telefon GPS'i orqali yuborilgan koordinata guruh biriktirilgan filialning xaritadan
    belgilangan nuqtasidan qancha uzoqligini hisoblaydi (`CHECKIN_RADIUS_M` - standart 300 metr). Uzoq bo'lsa
@@ -439,8 +439,8 @@ tugmani bosadi - server ikkita narsani tekshiradi:
 
 Ikkalasi ham o'tsagina shu kun shu guruh uchun davomat kiritish ochiladi ("Avval tasdiqlang" xabari bilan
 bloklanadi, aks holda). Filial joylashuvi direktor tomonidan "Filiallar" bo'limida xaritadan nuqta bosib
-belgilanadi. Bu funksiya yoqilmagan o'qituvchilarga hech qanday ta'sir qilmaydi - ular avvalgidek to'g'ridan
-to'g'ri davomat kirita oladi.
+belgilanadi. Namuna rasmi hali yuklanmagan xodimlarga hech qanday ta'sir qilmaydi - ular avvalgidek
+to'g'ridan-to'g'ri davomat kirita oladi (rasm yuklangandan keyingina "Men keldim" talab qilina boshlaydi).
 
 **Diqqat (production uchun):** bu funksiya ishlashi uchun Render'da `ANTHROPIC_API_KEY` environment
 o'zgaruvchisi o'rnatilishi kerak (bo'lmasa, checkin "sozlanmagan" xatosi bilan rad etiladi). Xohlasa,
@@ -458,13 +458,13 @@ vaqtiga bog'liq holda:
 - Dars boshlanganidan 10 daqiqa o'tib ham checkin qilinmagan bo'lsa, admin/direktorga "🚨 {o'qituvchi} —
   {guruh} darsiga N daqiqa kechikdi" degan xabar yuboriladi.
 
-Har ikkisi ham bir kun ichida bir marta yuboriladi (qayta-qayta yubormaydi). Bu funksiya "O'zi davomat
-olish" yoqilgan o'qituvchilarga tegishli - oddiy o'qituvchilarga ta'sir qilmaydi.
+Har ikkisi ham bir kun ichida bir marta yuboriladi (qayta-qayta yubormaydi). Bu faqat namuna rasmi
+yuklangan xodimlarga tegishli - rasmi yo'q o'qituvchilarga ta'sir qilmaydi.
 
 ### Alohida "O'zimni davomat qilish" bo'limi
 
 Yuqoridagi "Men keldim" ekrani biror guruhning davomat sahifasiga kirilganda chiqadi. Bundan tashqari,
-"O'zi davomat olish" yoqilgan har bir o'qituvchi uchun pastki menyuda alohida **"📍 O'zim"** bo'limi ham
+namuna rasmi yuklangan har bir xodim uchun pastki menyuda alohida **"📍 O'zim"** bo'limi ham
 chiqadi - bu yerda o'qituvchi biror guruhni ochmasdan, to'g'ridan-to'g'ri:
 
 1. Qaysi **filialga** kelganini tanlaydi (ro'yxatda faqat o'zi dars beradigan filiallar chiqadi; agar
@@ -482,16 +482,16 @@ yordamchilar (assistentlar) uning o'rniga bu orqali davomat qila olmaydi.
 
 Agar direktor yoki admin o'zi ham biror guruhga o'qituvchi sifatida biriktirilgan bo'lsa ("Xodimlar"
 bo'limida u ham o'qituvchilar ro'yxatida ko'rinadi), unga ham xuddi oddiy o'qituvchidek "📍 Men keldim"
-va alohida "📍 O'zim" bo'limi orqali o'zini tasdiqlash imkoniyati beriladi - buning uchun ham uning
-"O'zi davomat olish" tugmasini direktor (yoki o'zi, agar u ham direktor bo'lsa) yoqishi va namuna rasmini
-yuklashi kerak. Bu faqat uning rolidan qat'i nazar, aynan o'sha guruhning biriktirilgan o'qituvchisi
-bo'lgandagina ishlaydi (yordamchilar bunda ham istisno).
+va alohida "📍 O'zim" bo'limi orqali o'zini tasdiqlash imkoniyati beriladi - buning uchun uning (yoki
+boshqa direktorning) "Xodimlar" bo'limida o'zining nomiga namuna rasm yuklashi kifoya, boshqa hech qanday
+tugma bosish shart emas. Bu faqat uning rolidan qat'i nazar, aynan o'sha guruhning biriktirilgan
+o'qituvchisi bo'lgandagina ishlaydi (yordamchilar bunda ham istisno).
 
 ### Xodimlar davomati hisoboti
 
-"Xodimlar" bo'limida direktor/admin uchun **"📅 Xodimlar davomati"** tugmasi chiqadi - bu yerda "O'zi
-davomat olish" yoqilgan har bir xodim (o'qituvchi, shuningdek o'zi dars beradigan direktor/admin) uchun
-oylik hisobot ko'rsatiladi: necha dars kuni kutilgan edi, nechtasida o'z vaqtida keldi (✅), nechtasida
+"Xodimlar" bo'limida direktor/admin uchun **"📅 Xodimlar davomati"** tugmasi chiqadi - bu yerda namuna
+rasmi yuklangan har bir xodim (o'qituvchi, shuningdek o'zi dars beradigan direktor/admin) uchun oylik
+hisobot ko'rsatiladi: necha dars kuni kutilgan edi, nechtasida o'z vaqtida keldi (✅), nechtasida
 kech qoldi (🕒), nechtasida umuman kelmadi (❌) va umumiy davomat foizi. Oy chipslari orqali oxirgi 6 oy
 orasida tanlash mumkin. Xodim ustiga bosilsa, o'sha oydagi har bir dars kuni bo'yicha kun-kun tafsilot
 ochiladi.
