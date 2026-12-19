@@ -299,6 +299,11 @@ async def api_group_checkin_post(request):
         return bad("Bugun bu guruh uchun dars kuni emas.")
     if not t["ref_photo"]:
         return bad("Direktor hali namuna rasmingizni yuklamagan")
+    wait = D.checkin_opens_in(g["lesson_days"], g["lesson_time"], D.today_local(), D.now_local())
+    if wait is not None:
+        wait_min, lt = wait
+        return bad(f"Face ID hali ochilmagan. {lt} dagi darsingizdan {D.CHECKIN_OPEN_BEFORE_MIN} daqiqa "
+                   f"oldin ochiladi - {wait_min} daqiqadan keyin qayta urinib ko'ring.")
     b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (g["branch_id"],)) if g["branch_id"] else None
     dist = None
     if b and b["lat"] is not None and b["lng"] is not None:
@@ -353,9 +358,16 @@ async def api_self_checkin_post(request):
         return bad("Siz bu filialda dars bermaysiz")
     now = D.now_local()
     today = now.date()
-    group = next((g for g in groups if D.checkin_window_ok(g["lesson_days"], g["lesson_time"], today)), None)
-    if group is None:
+    today_groups = [g for g in groups if D.checkin_window_ok(g["lesson_days"], g["lesson_time"], today)]
+    if not today_groups:
         return bad("Bugun bu filialdagi guruhlaringiz uchun dars kuni emas.")
+    group = next((g for g in today_groups
+                 if D.checkin_opens_in(g["lesson_days"], g["lesson_time"], today, now) is None), None)
+    if group is None:
+        wait_min, lt = min((D.checkin_opens_in(g["lesson_days"], g["lesson_time"], today, now)
+                            for g in today_groups), key=lambda w: w[0])
+        return bad(f"Face ID hali ochilmagan. {lt} dagi darsingizdan {D.CHECKIN_OPEN_BEFORE_MIN} daqiqa "
+                   f"oldin ochiladi - {wait_min} daqiqadan keyin qayta urinib ko'ring.")
     b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (branch_id,))
     dist = None
     if b and b["lat"] is not None and b["lng"] is not None:

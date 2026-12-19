@@ -396,6 +396,17 @@ def today_local() -> date:
     return now_local().date()
 
 
+def utc_str_to_local(s: str) -> datetime | None:
+    """SQLite CURRENT_TIMESTAMP (UTC, 'YYYY-MM-DD HH:MM:SS') satrini mahalliy vaqtga o'tkazadi."""
+    if not s:
+        return None
+    try:
+        dt = datetime.strptime(s, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return dt.astimezone(timezone(timedelta(hours=TZ_OFFSET)))
+
+
 def current_month() -> str:
     return today_local().strftime("%Y-%m")
 
@@ -483,6 +494,28 @@ def checkin_window_ok(lesson_days, lesson_time, day) -> bool:
     o'sha kun davomida istalgan vaqtda (dars soatiga bog'liq emas). Dars kunlari
     belgilanmagan bo'lsa cheklovsiz - har doim True."""
     return lesson_day_ok(lesson_days, day)
+
+
+CHECKIN_OPEN_BEFORE_MIN = 10  # Face ID dars boshlanishidan necha daqiqa oldin ochiladi
+
+
+def checkin_opens_in(lesson_days, lesson_time, day, now, open_before_min=CHECKIN_OPEN_BEFORE_MIN):
+    """Guruhning aniq dars vaqti belgilangan bo'lsa, Face ID faqat shu vaqtdan open_before_min
+    daqiqa oldin ochiladi (xuddi telefonda Face ID kabi) va shundan keyin kun davomida ochiq
+    qoladi (kech qolgan bo'lsa ham checkin qilib qolish uchun). Hali ochilmagan bo'lsa
+    (necha daqiqa qoldi, dars vaqti) qaytaradi, ochiq bo'lsa yoki vaqt belgilanmagan bo'lsa None."""
+    t = lesson_time_for_day(lesson_days, lesson_time, str(day.isoweekday()))
+    if not t:
+        return None
+    try:
+        hh, mm = map(int, t.split(":"))
+    except ValueError:
+        return None
+    start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    opens_at = start - timedelta(minutes=open_before_min)
+    if now >= opens_at:
+        return None
+    return round((opens_at - now).total_seconds() / 60), t
 
 
 def checkin_arrival_status(lesson_days, lesson_time, day, now, late_after_min=10) -> str:
