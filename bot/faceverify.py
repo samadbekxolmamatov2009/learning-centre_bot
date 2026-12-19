@@ -18,7 +18,7 @@ from .config import ANTHROPIC_API_KEY
 log = logging.getLogger(__name__)
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
-MODEL = "claude-sonnet-5-5"
+MODEL = "claude-haiku-5-5"
 
 PROMPT_ONE_REF = (
     "Sen davomat tizimi uchun yuzni tekshiryapsan. Birinchi rasm - direktor yuklagan namuna "
@@ -33,17 +33,23 @@ PROMPT_MANY_REF = (
 PROMPT_TAIL = (
     "\n\nOxirgi rasmdagi odam, namuna rasm(lar)dagi bilan AYNAN BIR XIL ODAMMI? Namuna "
     "rasmlarning hech bo'lmasa biriga mos kelsa, bu bir xil odam hisoblanadi.\n\n"
-    "Muhim: bu rasmlar turli vaqtda, turli yorug'lik, turli kamera (ba'zan telefon old "
-    "kamerasi past sifatli), turli burchak, turli soch turmagi yoki ko'zoynak/niqob bilan "
-    "olingan bo'lishi mumkin - bularning barchasi ODDIY HOL, rad etishga sabab emas. Yuzning "
-    "umumiy tuzilishi, ko'z-qosh-burun-lab nisbatlari va boshqa barqaror belgilariga qarab "
-    "baho ber, faqat rasm sifati yoki yorug'lik farqi asosida rad etma. Faqat ANIQ boshqa "
-    "odam ekani ko'rinib turgan holatlardagina yoki barcha rasmlarda ham yuz umuman "
-    "ko'rinmasa yoki aniqlab bo'lmaydigan darajada xira/qorong'i bo'lsa rad et.\n\n"
-    "Javobingni ALOHIDA BIRINCHI QATORDA, aynan shu formatda, boshqa hech qanday so'zsiz "
-    "yakuniy xulosa bilan BOSHLA: 'XULOSA: HA' (bir xil odam) yoki 'XULOSA: YOQ' (boshqa "
-    "odam yoki yuz aniq emas). Shundan KEYIN, ikkinchi qatordan boshlab, nima uchun shunday "
-    "xulosaga kelganingni 1-2 jumlada qisqacha tushuntir."
+    "YENGIL holatlar (bular ODDIY, rad etishga sabab EMAS): turli vaqt, turli yorug'lik, turli "
+    "kamera sifati (ba'zan telefon old kamerasi past sifatli), turli burchak, turli soch "
+    "turmagi, ko'zoynak yoki niqob kiygan/kiymagan.\n\n"
+    "DIQQAT - ENG KO'P UCHRAYDIGAN XATO: umumiy qiyofasi o'xshash, lekin BOSHQA odamni "
+    "(masalan aka-uka, opa-singil, ikkizlar yoki shunchaki yuzi o'xshash boshqa odam) xato "
+    "ravishda 'bir xil odam' deb tasdiqlab yuborish - bunga YO'L QO'YMA. Umumiy taassurotga "
+    "emas, aniq va barqaror yuz belgilariga qarab solishtir: ko'zlarning shakli va bir-biridan "
+    "masofasi, burun shakli va kengligi, lablarning shakli va qalinligi, qoshlarning shakli, "
+    "iyak va yonoq suyaklari joylashuvi, hamda ko'rinsa xol/chandiq kabi o'ziga xos belgilar. "
+    "Agar umumiy ko'rinish o'xshash bo'lsa-da, shu aniq belgilarning birortasida ham sezilarli "
+    "farq bo'lsa - bu BOSHQA ODAM, 'XULOSA: YO'Q' deb javob ber. Faqat shu aniq belgilar "
+    "mos kelgandagina, yoki yuz umuman ko'rinmasa/aniqlab bo'lmaydigan darajada xira bo'lsa "
+    "ham 'XULOSA: YO'Q' deb javob ber.\n\n"
+    "Javobni shu tartibda ber: BIRINCHI qatorda yuqoridagi aniq belgilarni solishtirib, 1-2 "
+    "qisqa jumlada tahlil yoz (uzun bo'lishi shart emas). SHUNDAN KEYIN, alohida qatorda, "
+    "aynan shu formatda, boshqa hech qanday so'zsiz yakuniy xulosa: 'XULOSA: HA' (bir xil "
+    "odam) yoki 'XULOSA: YO'Q' (boshqa odam yoki yuz aniq emas)."
 )
 
 _VERDICT_RE = re.compile(r"XULOSA\s*[:\-]?\s*(HA|YO.?Q)", re.IGNORECASE)
@@ -51,11 +57,11 @@ _FALLBACK_RE = re.compile(r"\b(HA|YO.?Q)\b", re.IGNORECASE)
 
 
 def _parse_verdict(text: str) -> bool | None:
-    """Javobdan 'XULOSA: HA/YOQ' shaklidagi yakuniy xulosani topadi (birinchi uchrashini
-    oladi, chunki javob shu bilan boshlanishi so'ralgan). Topa olmasa, matndagi oxirgi
-    alohida HA/YOQ so'ziga tushib qoladi. Markdown belgilari (**, __, # va h.k.) va +/-
-    kabi belgilash belgilari e'tiborga olinmaydi, chunki model javobni shunday formatlashi
-    mumkin."""
+    """Javobdan 'XULOSA: HA/YOQ' shaklidagi yakuniy xulosani topadi (odatda qisqa tahlildan
+    keyin, oxirgi qatorda keladi - .search() matndagi birinchi uchrashgan XULOSA qatoriga
+    tushadi, bu odatda yagona uchrashuv). Topa olmasa, matndagi oxirgi alohida HA/YOQ
+    so'ziga tushib qoladi. Markdown belgilari (**, __, # va h.k.) e'tiborga olinmaydi,
+    chunki model javobni shunday formatlashi mumkin."""
     cleaned = re.sub(r"[*_#>`]", "", text)
     m = _VERDICT_RE.search(cleaned)
     if m:
@@ -74,7 +80,7 @@ def _build_body(ref_photos: list[bytes], candidate_photo: bytes) -> dict:
                                                  "data": base64.b64encode(candidate_photo).decode()}})
     intro = PROMPT_ONE_REF if len(ref_photos) == 1 else PROMPT_MANY_REF.format(n=len(ref_photos))
     content.append({"type": "text", "text": intro + PROMPT_TAIL})
-    return {"model": MODEL, "max_tokens": 500, "messages": [{"role": "user", "content": content}]}
+    return {"model": MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": content}]}
 
 
 async def _ask_claude(ref_photos: list[bytes], candidate_photo: bytes) -> tuple[bool | None, str]:
