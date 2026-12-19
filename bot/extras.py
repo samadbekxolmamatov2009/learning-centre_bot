@@ -16,6 +16,7 @@ from openpyxl.styles import Font
 from . import db as D
 from .config import TZ_OFFSET, REMINDER_HOUR, WEBAPP_URL
 from .importer import parse_file
+from .pdfgen import staff_checkin_pdf
 from .handlers import (webapp_markup, Role, STAFF, ANYONE, DIRECTOR, prev_months, with_phone, student_pager, group_picker, confirm_kb, money, months_markup, debtors_text,
                        can_access_group, normalize_phone, _teacher_scope)
 
@@ -339,8 +340,11 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
                 await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
                 try:
                     await bot.send_message(g["teacher_id"], f"⏰ {g['name']} darsi {int(until_start)} "
-                                           f"daqiqadan keyin ({t}) boshlanadi. Iltimos, avval "
-                                           "\"📍 Men keldim\" orqali o'zingizni tasdiqlang.")
+                                           f"daqiqadan keyin ({t}) boshlanadi. Hozirdan boshlab "
+                                           "Face ID ochiq - iltimos, avval \"📍 Men keldim\" tugmasini "
+                                           "bosib, joylashuvingizni va yuzingizni (selfi) yuboring. "
+                                           f"{t} dan {CHECKIN_LATE_AFTER_MIN} daqiqadan ko'p kech qolsangiz, "
+                                           "kechikkan deb hisoblanadi.")
                 except Exception:
                     log.warning("Checkin eslatmasi yuborilmadi: %s", g["teacher_id"])
         elif late >= CHECKIN_ABSENT_AFTER_MIN:
@@ -359,6 +363,69 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
                         await bot.send_message(u["tg_id"], text)
                     except Exception:
                         pass
+
+
+DAILY_CHECKIN_PDF_HOUR = 20  # kun oxirida Face ID davomat hisoboti shu soatda (bir marta) yuboriladi
+
+
+async def send_daily_checkin_pdf(bot: Bot, db):
+    """Har kuni soat DAILY_CHECKIN_PDF_HOUR'da (bir marta), har bir filial uchun alohida PDF:
+    namuna rasmi yuklangan (Face ID yoqilgan) xodimlarning bugungi Face ID orqali davomati -
+    har bir qatorda qachon o'tgani (aniq vaqti) va shunga yarasha fon rangi bilan: yashil
+    (dars boshlanishiga qadar), sariq (dars boshlanganidan keyin 10 daqiqagacha), qizil
+    (10 daqiqadan ko'p kech qolgan yoki umuman kelmagan)."""
+    now = D.now_local()
+    if now.hour < DAILY_CHECKIN_PDF_HOUR:
+        return
+    today = now.date()
+    today_iso = today.isoformat()
+    weekday = str(today.isoweekday())
+    for br in await db.fetchall("SELECT id, name FROM branches"):
+        key = f"dailycheckin-{br['id']}-{today_iso}"
+        if await db.fetchone("SELECT 1 FROM notices WHERE key=?", (key,)):
+            continue
+        rows = await db.fetchall(
+            "SELECT g.name gname, g.lesson_days, g.lesson_time, u.full_name tname, "
+            "tc.status status, tc.created_at created_at "
+            "FROM groups g JOIN teachers t ON t.tg_id=g.teacher_id "
+            "JOIN users u ON u.tg_id=t.tg_id "
+            "LEFT JOIN teacher_checkins tc ON tc.group_id=g.id AND tc.teacher_id=t.tg_id AND tc.day=? "
+            "WHERE t.ref_photo IS NOT NULL AND g.archived=0 AND g.branch_id=?",
+            (today_iso, br["id"]))
+        out = []
+        for r in rows:
+            if not D.lesson_day_ok(r["lesson_days"], today):
+                continue
+            lt = D.lesson_time_for_day(r["lesson_days"], r["lesson_time"], weekday)
+            checkin_local = D.utc_str_to_local(r["created_at"]) if r["created_at"] else None
+            time_str = checkin_local.strftime("%H:%M") if checkin_local else None
+            if not r["status"] or r["status"] == "absent":
+                color, label = "red", "❌ Kelmadi"
+            elif r["status"] == "late":
+                color, label = "red", "❌ Kech qoldi"
+            elif lt and checkin_local:
+                try:
+                    hh, mm = map(int, lt.split(":"))
+                    start = checkin_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+                    delay = (checkin_local - start).total_seconds() / 60
+                except ValueError:
+                    delay = 0
+                color, label = ("green", "✅ O'z vaqtida") if delay <= 0 else ("yellow", "🕒 Dars boshlangandan keyin")
+            else:
+                color, label = "green", "✅ Keldi"
+            out.append({"teacher": r["tname"] or "Noma'lum", "group": r["gname"], "lesson_time": lt,
+                       "time": time_str, "color": color, "label": label})
+        await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
+        if not out:
+            continue
+        pdf = staff_checkin_pdf(br["name"], f"{today:%d.%m.%Y}", out)
+        caption = f"📋 Face ID davomati · {br['name']} · {today:%d.%m.%Y}"
+        for tg_id in await D.branch_staff_tg_ids(db, br["id"]):
+            try:
+                await bot.send_document(tg_id, BufferedInputFile(pdf, f"faceid_{br['id']}_{today_iso}.pdf"),
+                                        caption=caption)
+            except Exception:
+                log.warning("Face ID hisobot PDF yuborilmadi: %s", tg_id)
 
 
 async def check_stale_leads(bot: Bot, db):
@@ -415,7 +482,7 @@ async def check_trial_today(bot: Bot, db):
 async def scheduler(bot: Bot, db):
     while True:
         for job in (send_month_end_notice, check_attendance_reminders, check_teacher_checkin_reminders,
-                   check_stale_leads, check_trial_today):
+                   send_daily_checkin_pdf, check_stale_leads, check_trial_today):
             try:
                 await job(bot, db)
             except Exception:

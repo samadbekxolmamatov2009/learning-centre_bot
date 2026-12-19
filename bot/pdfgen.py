@@ -47,6 +47,38 @@ def attendance_pdf(group_name, teacher_name, day, rows, branch_name=None) -> byt
     return buf.getvalue()
 
 
+def staff_checkin_pdf(branch_name, day, rows) -> bytes:
+    """Kun oxiridagi Face ID davomat hisoboti (bitta filial uchun). rows: har biri
+    {"teacher": ..., "group": ..., "lesson_time": ..., "time": ..., "color": "green"|"yellow"|"red",
+    "label": ...} shaklidagi lug'at - fon rangi Face ID qachon o'tilganiga qarab belgilanadi."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4)
+    st = getSampleStyleSheet()["Normal"]
+    st.fontName = FONT
+    BG = {"green": colors.HexColor("#c8f7c5"), "yellow": colors.HexColor("#fff3b0"),
+          "red": colors.HexColor("#f8b4b4")}
+    data = [["#", "O'qituvchi", "Guruh", "Dars vaqti", "Face ID vaqti", "Holat"]]
+    for i, r in enumerate(rows, 1):
+        data.append([str(i), r["teacher"], r["group"], r.get("lesson_time") or "-",
+                    r.get("time") or "-", r["label"]])
+    tbl = Table(data, colWidths=[22, 120, 110, 60, 65, 100])
+    style = [("FONTNAME", (0, 0), (-1, -1), FONT),
+             ("FONTSIZE", (0, 0), (-1, -1), 9),
+             ("GRID", (0, 0), (-1, -1), .5, colors.grey),
+             ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey)]
+    for i, r in enumerate(rows, 1):
+        bg = BG.get(r["color"])
+        if bg:
+            style.append(("BACKGROUND", (0, i), (-1, i), bg))
+    tbl.setStyle(TableStyle(style))
+    legend = Paragraph("🟩 O'z vaqtida &nbsp;&nbsp; 🟨 Dars boshlanganidan keyin (10 daqiqagacha) "
+                       "&nbsp;&nbsp; 🟥 Kech qoldi yoki kelmadi", st)
+    doc.build([
+        Paragraph(f"Face ID davomati · {branch_name}", st), Paragraph(f"Sana: {day}", st),
+        Spacer(1, 10), tbl, Spacer(1, 12), legend])
+    return buf.getvalue()
+
+
 def receipt_pdf(center_name, student_name, grade, group_name, amount, month, paid_at,
                  entered_by, receipt_no) -> bytes:
     """To'lov cheki (kvitansiya)."""

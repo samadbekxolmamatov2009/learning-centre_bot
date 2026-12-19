@@ -455,20 +455,44 @@ ham ixtiyoriy - ularsiz ham, faqat asosiy rasm bilan, funksiya avvalgidek ishlay
 o'zgaruvchisi o'rnatilishi kerak (bo'lmasa, checkin "sozlanmagan" xatosi bilan rad etiladi). Xohlasa,
 `CHECKIN_RADIUS_M` orqali ruxsat etilgan masofani ham o'zgartirish mumkin (standart 300 metr).
 
-### Checkin faqat dars kunida, eslatma va kechikish xabari
+### Checkin faqat dars kunida, Face ID darsdan 10 daqiqa oldin ochiladi
 
-"Men keldim" faqat guruhning dars kuni qilinishi mumkin - o'sha kun davomida istalgan vaqtda (dars
-soatiga bog'liq emas; guruhda dars kuni belgilanmagan bo'lsa - cheklovsiz). Bundan tashqari, aniq dars
-vaqtiga bog'liq holda:
+"Men keldim" faqat guruhning dars kuni qilinishi mumkin (guruhda dars kuni belgilanmagan bo'lsa -
+cheklovsiz). Guruhning aniq dars vaqti belgilangan bo'lsa, Face ID (yuz tekshiruvi) xuddi telefonda
+Face ID sozlashdagi kabi **dars boshlanishiga 10 daqiqa qolganda avtomatik ochiladi** - undan oldin
+urinib ko'rsa, "Face ID hali ochilmagan. {dars vaqti} dagi darsingizdan 10 daqiqa oldin ochiladi - N
+daqiqadan keyin qayta urinib ko'ring" xabari bilan rad etiladi. Ochilgandan keyin esa kun davomida
+ochiq qoladi (kech qolgan bo'lsa ham checkin qilib qolish uchun). Face ID'dan o'tgan payt darsga
+kirgan vaqt sifatida hisoblanadi:
 
-- Dars boshlanishiga 10 daqiqa qolganda, agar o'qituvchi hali checkin qilmagan bo'lsa, botdan avtomatik
-  eslatma keladi: "⏰ ... darsi N daqiqadan keyin boshlanadi. Iltimos, avval 📍 Men keldim orqali
-  o'zingizni tasdiqlang."
+- Dars boshlanishiga qadar yoki aynan dars vaqtida o'tsa - **o'z vaqtida**.
+- Dars boshlangandan 10 daqiqagacha o'tsa (masalan dars 15:00 bo'lsa, 15:10gacha) - hali **o'z
+  vaqtida** hisoblanadi, lekin kunlik hisobotda alohida (sariq) ko'rsatiladi.
+- Dars boshlanganidan 10 daqiqadan ko'p o'tib Face ID'dan o'tsa - **kechikkan**.
+
+Bundan tashqari:
+
+- Dars boshlanishiga 10 daqiqa qolganda (Face ID aynan shu paytda ochilgani bilan bir vaqtda), agar
+  o'qituvchi hali checkin qilmagan bo'lsa, botdan avtomatik eslatma keladi - unda Face ID qanday
+  o'tilishi (avval 📍 Men keldim tugmasi bosiladi, joylashuv va selfi yuboriladi) va necha daqiqadan
+  keyin kechikkan hisoblanishi ham yoziladi.
 - Dars boshlanganidan 10 daqiqa o'tib ham checkin qilinmagan bo'lsa, admin/direktorga "🚨 {o'qituvchi} —
   {guruh} darsiga N daqiqa kechikdi" degan xabar yuboriladi.
 
-Har ikkisi ham bir kun ichida bir marta yuboriladi (qayta-qayta yubormaydi). Bu faqat namuna rasmi
+Ikkalasi ham bir kun ichida bir marta yuboriladi (qayta-qayta yubormaydi). Bu faqat namuna rasmi
 yuklangan xodimlarga tegishli - rasmi yo'q o'qituvchilarga ta'sir qilmaydi.
+
+### Har kuni soat 20:00'da filial bo'yicha rang-kodlangan Face ID davomat hisoboti (PDF)
+
+Har kuni soat 20:00'da (bir marta), namuna rasmi yuklangan (Face ID yoqilgan) har bir xodim bo'lgan
+**har bir filial uchun alohida** PDF hisobot tuziladi va o'sha filialga tegishli admin(lar) va
+direktorga yuboriladi. Hisobotda har bir xodimning bugungi har bir guruhi bo'yicha qatorida: ism,
+guruh nomi, dars vaqti, Face ID'dan aynan qaysi vaqtda o'tgani va fon rangi orqali holati ko'rsatiladi:
+
+- 🟩 **Yashil** - o'z vaqtida (dars boshlanishiga qadar) Face ID'dan o'tgan.
+- 🟨 **Sariq** - dars boshlanganidan keyin, lekin 10 daqiqa ichida o'tgan (masalan dars 15:00 bo'lsa,
+  15:00-15:10 oralig'ida).
+- 🟥 **Qizil** - 10 daqiqadan ko'p kech qolib o'tgan yoki umuman Face ID'dan o'tmagan (kelmagan).
 
 ### Alohida "O'zimni davomat qilish" bo'limi
 
