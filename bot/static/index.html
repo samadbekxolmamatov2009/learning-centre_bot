@@ -1191,9 +1191,8 @@ function viewHrTeacherForm() {
     ${S.hr.branches.length ? `<div class="field"><label>Filial</label>
       <select class="input" id="t_branch"><option value="">— tanlanmagan —</option>${S.hr.branches.map(b =>
         `<option value="${b.id}" ${b.id == f.branch_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>` : ''}
-    ${isEdit ? `<label class="check"><input type="checkbox" id="t_checkin" ${f.self_checkin_enabled ? 'checked' : ''}>
-      <span>📍📷 O'zi joylashuv+rasm orqali davomat olsin ("Men keldim" tugmasi)</span></label>
-      <div class="field"><label class="sub">${f.has_ref_photo ? '✅ Namuna rasm yuklangan - boshqasiga almashtirish uchun qayta yuklang' : "⚠️ Namuna rasm hali yuklanmagan - yuqoridagi funksiya ishlashi uchun kerak"}</label>
+    ${isEdit ? `<div class="field"><label>📍📷 Joylashuv+rasm orqali davomat ("Men keldim")</label>
+      <label class="sub">${f.has_ref_photo ? "✅ Namuna rasm yuklangan - shu bo'yicha avtomatik \"Men keldim\" talab qilinadi. Boshqasiga almashtirish uchun qayta yuklang" : "⚠️ Namuna rasm yuklanmagan - yuklasangiz, shu zahoti bu funksiya avtomatik yoqiladi"}</label>
         <input type="file" accept="image/*" id="t_ref_photo_file" style="display:none">
         <button type="button" class="abtn" style="width:100%;margin-top:6px" data-act="hr-teacher-photo-pick">📷 Namuna rasm yuklash</button></div>` : ''}
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
@@ -1351,7 +1350,7 @@ function hrOpenTeacher(id) {
   if (!t) return;
   S.hr.tform = {mode:'edit', id, name:t.name, pay_type:t.pay_type, pay_value:t.pay_value,
     registry_rate:t.registry_rate, low_pay_percent:t.low_pay_percent, branch_id:t.branch_id || '', regBranches:null,
-    self_checkin_enabled:t.self_checkin_enabled, has_ref_photo:t.has_ref_photo};
+    has_ref_photo:t.has_ref_photo};
   S.hr.toast = ''; S.hr.view = 'tform'; render();
   api(`/api/teachers/${id}/registry-branches`).then(d => {
     if (S.hr.tform && S.hr.tform.id === id) { S.hr.tform.regBranches = d.branches; render(); }
@@ -1396,10 +1395,9 @@ async function hrSaveTeacher() {
         {id:tid, name:f.name, pay_type:f.pay_type, pay_value:f.pay_value, registry_rate:f.registry_rate,
          low_pay_percent:f.low_pay_percent, branch})});
     } else {
-      const checkinEl = document.getElementById('t_checkin');
       await api(`/api/teachers/${tid}`, {method:'PATCH', body: JSON.stringify(
         {name:f.name, pay_type:f.pay_type, pay_value:f.pay_value, registry_rate:f.registry_rate,
-         low_pay_percent:f.low_pay_percent, branch, self_checkin_enabled: checkinEl ? checkinEl.checked : false})});
+         low_pay_percent:f.low_pay_percent, branch})});
       if (branchRates) {
         await api(`/api/teachers/${tid}/registry-branches`, {method:'PATCH', body: JSON.stringify({rates: branchRates})});
       }

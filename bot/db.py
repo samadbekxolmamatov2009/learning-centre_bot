@@ -959,8 +959,8 @@ async def teacher_salary(db, teacher_id, month=None, branch_id=None):
     """Return (pay_type, pay_value, [(group, income, paid_count)], salary).
     branch_id berilsa, faqat shu filialdagi guruhlar bo'yicha hisoblanadi."""
     month = month or current_month()
-    t = await fetchone(db, "SELECT tg_id, pay_type, pay_value, registry_rate, low_pay_percent, "
-                       "self_checkin_enabled FROM teachers WHERE tg_id=?", (teacher_id,))
+    t = await fetchone(db, "SELECT tg_id, pay_type, pay_value, registry_rate, low_pay_percent "
+                       "FROM teachers WHERE tg_id=?", (teacher_id,))
     if not t:
         return None
     rows, total = [], 0.0

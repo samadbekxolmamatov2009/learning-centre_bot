@@ -315,7 +315,7 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
         "SELECT g.id, g.name, g.teacher_id, g.lesson_days, g.lesson_time, u.full_name tname "
         "FROM groups g JOIN teachers t ON t.tg_id=g.teacher_id "
         "LEFT JOIN users u ON u.tg_id=g.teacher_id "
-        "WHERE t.self_checkin_enabled=1 AND g.lesson_days<>'' AND g.lesson_time<>'' "
+        "WHERE t.ref_photo IS NOT NULL AND g.lesson_days<>'' AND g.lesson_time<>'' "
         "AND g.teacher_id IS NOT NULL")
     for g in rows:
         t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], weekday)
