@@ -9,7 +9,6 @@ bu bir xil odamning turli burchak/yorug'likdagi ko'rinishini modelga ko'rsatib, 
 odamni bekorga rad etish holatlarini kamaytiradi."""
 import base64
 import logging
-import re
 
 import aiohttp
 
@@ -43,33 +42,30 @@ PROMPT_TAIL = (
     "masofasi, burun shakli va kengligi, lablarning shakli va qalinligi, qoshlarning shakli, "
     "iyak va yonoq suyaklari joylashuvi, hamda ko'rinsa xol/chandiq kabi o'ziga xos belgilar. "
     "Agar umumiy ko'rinish o'xshash bo'lsa-da, shu aniq belgilarning birortasida ham sezilarli "
-    "farq bo'lsa - bu BOSHQA ODAM, 'XULOSA: YO'Q' deb javob ber. Faqat shu aniq belgilar "
-    "mos kelgandagina, yoki yuz umuman ko'rinmasa/aniqlab bo'lmaydigan darajada xira bo'lsa "
-    "ham 'XULOSA: YO'Q' deb javob ber.\n\n"
-    "Javobni shu tartibda ber: BIRINCHI qatorda yuqoridagi aniq belgilarni solishtirib, 1-2 "
-    "qisqa jumlada tahlil yoz (uzun bo'lishi shart emas). SHUNDAN KEYIN, alohida qatorda, "
-    "aynan shu formatda, boshqa hech qanday so'zsiz yakuniy xulosa: 'XULOSA: HA' (bir xil "
-    "odam) yoki 'XULOSA: YO'Q' (boshqa odam yoki yuz aniq emas)."
+    "farq bo'lsa - bu BOSHQA ODAM. Faqat shu aniq belgilar mos kelgandagina, yoki yuz umuman "
+    "ko'rinmasa/aniqlab bo'lmaydigan darajada xira bo'lsa ham boshqa odam deb hisobla.\n\n"
+    "Tahlilingni qisqa (1-2 jumla) qilib yoz, so'ngra natijani albatta 'face_verdict' "
+    "funksiyasi orqali qaytar."
 )
 
-_VERDICT_RE = re.compile(r"XULOSA\s*[:\-]?\s*(HA|YO.?Q)", re.IGNORECASE)
-_FALLBACK_RE = re.compile(r"\b(HA|YO.?Q)\b", re.IGNORECASE)
-
-
-def _parse_verdict(text: str) -> bool | None:
-    """Javobdan 'XULOSA: HA/YOQ' shaklidagi yakuniy xulosani topadi (odatda qisqa tahlildan
-    keyin, oxirgi qatorda keladi - .search() matndagi birinchi uchrashgan XULOSA qatoriga
-    tushadi, bu odatda yagona uchrashuv). Topa olmasa, matndagi oxirgi alohida HA/YOQ
-    so'ziga tushib qoladi. Markdown belgilari (**, __, # va h.k.) e'tiborga olinmaydi,
-    chunki model javobni shunday formatlashi mumkin."""
-    cleaned = re.sub(r"[*_#>`]", "", text)
-    m = _VERDICT_RE.search(cleaned)
-    if m:
-        return m.group(1).upper() == "HA"
-    matches = _FALLBACK_RE.findall(cleaned)
-    if not matches:
-        return None
-    return matches[-1].upper() == "HA"
+# Erkin matnni ("XULOSA: HA/YOQ" kabi) tahlil qilish ba'zan "tushunarsiz" xatoga olib kelardi -
+# model har doim ham so'ralgan formatga qat'iy rioya qilavermaydi (ayniqsa Haiku). Shuning
+# uchun endi natija erkin matndan emas, API'ning tool-use (funksiya chaqiruvi) imkoniyati
+# orqali olinadi - bu schema bilan kafolatlangan, parsing xatosi imkonsiz.
+_TOOL = {
+    "name": "face_verdict",
+    "description": "Oxirgi (kandidat) rasmdagi yuz namuna rasm(lar)dagi bilan bir xil odammi - solishtirish natijasi.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "same_person": {"type": "boolean", "description": "Kandidat rasmdagi odam namuna "
+                            "rasm(lar)dagi bilan aynan bir xil odammi (HA/YOQ)"},
+            "reason": {"type": "string", "description": "Nima uchun shunday xulosaga kelganing - "
+                      "qisqa (1-2 jumla) izoh"},
+        },
+        "required": ["same_person", "reason"],
+    },
+}
 
 
 def _build_body(ref_photos: list[bytes], candidate_photo: bytes) -> dict:
@@ -80,7 +76,8 @@ def _build_body(ref_photos: list[bytes], candidate_photo: bytes) -> dict:
                                                  "data": base64.b64encode(candidate_photo).decode()}})
     intro = PROMPT_ONE_REF if len(ref_photos) == 1 else PROMPT_MANY_REF.format(n=len(ref_photos))
     content.append({"type": "text", "text": intro + PROMPT_TAIL})
-    return {"model": MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": content}]}
+    return {"model": MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": content}],
+            "tools": [_TOOL], "tool_choice": {"type": "tool", "name": "face_verdict"}}
 
 
 async def _ask_claude(ref_photos: list[bytes], candidate_photo: bytes) -> tuple[bool | None, str]:
@@ -99,10 +96,16 @@ async def _ask_claude(ref_photos: list[bytes], candidate_photo: bytes) -> tuple[
     except Exception:
         log.exception("Yuz tekshirish so'rovi muvaffaqiyatsiz")
         return None, "Tekshiruv xizmatiga ulanib bo'lmadi, qayta urinib ko'ring"
-    answer = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    for block in data.get("content", []):
+        if block.get("type") == "tool_use" and block.get("name") == "face_verdict":
+            inp = block.get("input") or {}
+            same = inp.get("same_person")
+            if isinstance(same, bool):
+                return same, inp.get("reason", "")
     if data.get("stop_reason") == "max_tokens":
-        log.warning("Yuz tekshirish javobi max_tokens'da kesilib qoldi: %r", answer)
-    return _parse_verdict(answer), answer
+        log.warning("Yuz tekshirish javobi max_tokens'da kesilib qoldi: %r", data)
+    log.warning("Yuz tekshirish javobida face_verdict chaqiruvi topilmadi: %r", data)
+    return None, "face_verdict chaqiruvi topilmadi"
 
 
 async def verify_same_person(ref_photos: bytes | list[bytes], candidate_photo: bytes) -> tuple[bool, str]:
