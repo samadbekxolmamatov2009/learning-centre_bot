@@ -40,19 +40,27 @@ PROMPT_TAIL = (
     "baho ber, faqat rasm sifati yoki yorug'lik farqi asosida rad etma. Faqat ANIQ boshqa "
     "odam ekani ko'rinib turgan holatlardagina yoki barcha rasmlarda ham yuz umuman "
     "ko'rinmasa yoki aniqlab bo'lmaydigan darajada xira/qorong'i bo'lsa rad et.\n\n"
-    "Avval qisqa (1-2 jumla) tahlil yoz, keyin ALOHIDA oxirgi qatorda aynan shu formatda "
-    "yakuniy xulosa ber: 'XULOSA: HA' (bir xil odam) yoki 'XULOSA: YOQ' (boshqa odam yoki "
-    "yuz aniq emas)."
+    "Javobingni ALOHIDA BIRINCHI QATORDA, aynan shu formatda, boshqa hech qanday so'zsiz "
+    "yakuniy xulosa bilan BOSHLA: 'XULOSA: HA' (bir xil odam) yoki 'XULOSA: YOQ' (boshqa "
+    "odam yoki yuz aniq emas). Shundan KEYIN, ikkinchi qatordan boshlab, nima uchun shunday "
+    "xulosaga kelganingni 1-2 jumlada qisqacha tushuntir."
 )
 
-_VERDICT_RE = re.compile(r"XULOSA\s*[:\-]?\s*(HA|YO'Q|YO‘Q|YOQ)", re.IGNORECASE)
-_FALLBACK_RE = re.compile(r"\b(HA|YO'Q|YO‘Q|YOQ)\b", re.IGNORECASE)
+_VERDICT_RE = re.compile(r"XULOSA\s*[:\-]?\s*(HA|YO.?Q)", re.IGNORECASE)
+_FALLBACK_RE = re.compile(r"\b(HA|YO.?Q)\b", re.IGNORECASE)
 
 
 def _parse_verdict(text: str) -> bool | None:
-    """Javobdan 'XULOSA: HA/YOQ' shaklidagi yakuniy xulosani topadi (oxirgi uchrashini
-    oladi). Topa olmasa, matndagi oxirgi alohida HA/YOQ so'ziga tushib qoladi."""
-    matches = _VERDICT_RE.findall(text) or _FALLBACK_RE.findall(text)
+    """Javobdan 'XULOSA: HA/YOQ' shaklidagi yakuniy xulosani topadi (birinchi uchrashini
+    oladi, chunki javob shu bilan boshlanishi so'ralgan). Topa olmasa, matndagi oxirgi
+    alohida HA/YOQ so'ziga tushib qoladi. Markdown belgilari (**, __, # va h.k.) va +/-
+    kabi belgilash belgilari e'tiborga olinmaydi, chunki model javobni shunday formatlashi
+    mumkin."""
+    cleaned = re.sub(r"[*_#>`]", "", text)
+    m = _VERDICT_RE.search(cleaned)
+    if m:
+        return m.group(1).upper() == "HA"
+    matches = _FALLBACK_RE.findall(cleaned)
     if not matches:
         return None
     return matches[-1].upper() == "HA"
@@ -66,7 +74,7 @@ def _build_body(ref_photos: list[bytes], candidate_photo: bytes) -> dict:
                                                  "data": base64.b64encode(candidate_photo).decode()}})
     intro = PROMPT_ONE_REF if len(ref_photos) == 1 else PROMPT_MANY_REF.format(n=len(ref_photos))
     content.append({"type": "text", "text": intro + PROMPT_TAIL})
-    return {"model": MODEL, "max_tokens": 300, "messages": [{"role": "user", "content": content}]}
+    return {"model": MODEL, "max_tokens": 500, "messages": [{"role": "user", "content": content}]}
 
 
 async def _ask_claude(ref_photos: list[bytes], candidate_photo: bytes) -> tuple[bool | None, str]:
@@ -86,6 +94,8 @@ async def _ask_claude(ref_photos: list[bytes], candidate_photo: bytes) -> tuple[
         log.exception("Yuz tekshirish so'rovi muvaffaqiyatsiz")
         return None, "Tekshiruv xizmatiga ulanib bo'lmadi, qayta urinib ko'ring"
     answer = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    if data.get("stop_reason") == "max_tokens":
+        log.warning("Yuz tekshirish javobi max_tokens'da kesilib qoldi: %r", answer)
     return _parse_verdict(answer), answer
 
 
