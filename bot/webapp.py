@@ -289,7 +289,7 @@ async def api_group_checkin_post(request):
     if not g or g["teacher_id"] != uid:
         return bad("Bu sizning guruhingiz emas", 403)
     try:
-        t = await db.fetchone("SELECT ref_photo FROM teachers WHERE tg_id=?", (uid,))
+        t = await db.fetchone("SELECT ref_photo, ref_photo_left, ref_photo_right FROM teachers WHERE tg_id=?", (uid,))
     except Exception:
         log.exception("Namuna rasmni o'qishda xato: %s", uid)
         return bad("Namuna rasmda texnik xato bor, direktordan uni qayta yuklashini so'rang")
@@ -305,7 +305,8 @@ async def api_group_checkin_post(request):
         dist = D.haversine_m(lat, lng, b["lat"], b["lng"])
         if dist > CHECKIN_RADIUS_M:
             return bad(f"Siz filialdan juda uzoqdasiz ({round(dist)} m). Filial yaqinida qayta urinib ko'ring.")
-    matched, note = await FV.verify_same_person(t["ref_photo"], photo)
+    ref_photos = [p for p in (t["ref_photo"], t["ref_photo_left"], t["ref_photo_right"]) if p]
+    matched, note = await FV.verify_same_person(ref_photos, photo)
     if not matched:
         return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
     now = D.now_local()
@@ -337,7 +338,7 @@ async def api_self_checkin_post(request):
     except Exception:
         return bad("So'rov noto'g'ri")
     try:
-        t = await db.fetchone("SELECT ref_photo FROM teachers WHERE tg_id=?", (uid,))
+        t = await db.fetchone("SELECT ref_photo, ref_photo_left, ref_photo_right FROM teachers WHERE tg_id=?", (uid,))
     except Exception:
         log.exception("Namuna rasmni o'qishda xato: %s", uid)
         return bad("Namuna rasmda texnik xato bor, direktordan uni qayta yuklashini so'rang")
@@ -361,7 +362,8 @@ async def api_self_checkin_post(request):
         dist = D.haversine_m(lat, lng, b["lat"], b["lng"])
         if dist > CHECKIN_RADIUS_M:
             return bad(f"Siz filialdan juda uzoqdasiz ({round(dist)} m). Filial yaqinida qayta urinib ko'ring.")
-    matched, note = await FV.verify_same_person(t["ref_photo"], photo)
+    ref_photos = [p for p in (t["ref_photo"], t["ref_photo_left"], t["ref_photo_right"]) if p]
+    matched, note = await FV.verify_same_person(ref_photos, photo)
     if not matched:
         return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
     status = D.checkin_arrival_status(group["lesson_days"], group["lesson_time"], today, now)
@@ -1811,7 +1813,9 @@ def teacher_out(t):
             "registry_rate": t["registry_rate"], "low_pay_percent": t["low_pay_percent"], "groups": t.get("groups", 0),
             "branch_id": t.get("branch_id"), "branch_name": t.get("branch_name"),
             "assistants": t.get("assistants", 0),
-            "self_checkin_enabled": has_ref_photo, "has_ref_photo": has_ref_photo}
+            "self_checkin_enabled": has_ref_photo, "has_ref_photo": has_ref_photo,
+            "has_ref_photo_left": bool(t.get("has_ref_photo_left")),
+            "has_ref_photo_right": bool(t.get("has_ref_photo_right"))}
 
 
 async def api_teachers(request):
@@ -1825,6 +1829,8 @@ async def api_teachers(request):
     sql = ("SELECT u.tg_id, u.full_name, u.branch_id, b.name AS branch_name, t.pay_type, t.pay_value, "
           "t.registry_rate, t.low_pay_percent, "
           "(t.ref_photo IS NOT NULL) AS has_ref_photo, "
+          "(t.ref_photo_left IS NOT NULL) AS has_ref_photo_left, "
+          "(t.ref_photo_right IS NOT NULL) AS has_ref_photo_right, "
           "(SELECT COUNT(*) FROM groups g WHERE g.teacher_id=u.tg_id AND g.archived=0) AS groups, "
           "(SELECT COUNT(*) FROM assistants a WHERE a.teacher_id=u.tg_id) AS assistants "
           "FROM users u JOIN teachers t ON t.tg_id=u.tg_id LEFT JOIN branches b ON b.id=u.branch_id")
@@ -1928,15 +1934,22 @@ async def api_teacher_patch(request):
         "SELECT u.tg_id, u.full_name, u.branch_id, b.name AS branch_name, t.pay_type, t.pay_value, "
         "t.registry_rate, t.low_pay_percent, "
         "(t.ref_photo IS NOT NULL) AS has_ref_photo, "
+        "(t.ref_photo_left IS NOT NULL) AS has_ref_photo_left, "
+        "(t.ref_photo_right IS NOT NULL) AS has_ref_photo_right, "
         "(SELECT COUNT(*) FROM groups g WHERE g.teacher_id=u.tg_id AND g.archived=0) AS groups "
         "FROM users u JOIN teachers t ON t.tg_id=u.tg_id LEFT JOIN branches b ON b.id=u.branch_id "
         "WHERE u.tg_id=?", (tid,))
     return web.json_response({"ok": True, "teacher": teacher_out(row)})
 
 
+REF_PHOTO_COLUMNS = {"front": "ref_photo", "left": "ref_photo_left", "right": "ref_photo_right"}
+
+
 async def api_teacher_ref_photo_post(request):
-    """Direktor o'qituvchining namuna rasmini yuklaydi - 'O'zi davomat olish' yoqilganda
-    kerak bo'ladi (keyinchalik har kungi selfi shu rasm bilan solishtiriladi)."""
+    """Direktor o'qituvchining namuna rasmini yuklaydi - 'front' (asosiy, majburiy) bu
+    funksiyani yoqadi; 'left'/'right' (ixtiyoriy, telefonda Face ID sozlashdagi kabi turli
+    burchaklar) - yuz tekshiruvi aniqligini oshirish uchun qo'shimcha namunalar, xohlasa
+    keyinroq ham qo'shsa bo'ladi. Barchasi keyinchalik har kungi selfi bilan solishtiriladi."""
     uid, role, _ = await auth(request)
     if role != "director":
         return bad("Ruxsat yo'q", 403)
@@ -1945,14 +1958,15 @@ async def api_teacher_ref_photo_post(request):
         tid = int(request.match_info["tid"])
         body = await request.json()
         photo = base64.b64decode(body["photo"])
-        assert photo
+        angle = body.get("angle", "front")
+        assert photo and angle in REF_PHOTO_COLUMNS
     except Exception:
         return bad("Rasm noto'g'ri")
     if len(photo) > 5 * 1024 * 1024:
         return bad("Rasm juda katta (5 MB gacha)")
     if not await db.fetchone("SELECT 1 FROM teachers WHERE tg_id=?", (tid,)):
         return bad("Topilmadi", 404)
-    await db.execute("UPDATE teachers SET ref_photo=? WHERE tg_id=?", (photo, tid))
+    await db.execute(f"UPDATE teachers SET {REF_PHOTO_COLUMNS[angle]}=? WHERE tg_id=?", (photo, tid))
     return web.json_response({"ok": True})
 
 

@@ -432,7 +432,7 @@ ishga tushadi. Shundan keyin, o'sha o'qituvchi o'zining guruhiga davomat olishga
    belgilangan nuqtasidan qancha uzoqligini hisoblaydi (`CHECKIN_RADIUS_M` - standart 300 metr). Uzoq bo'lsa
    rad etiladi. Agar filialning joylashuvi hali belgilanmagan bo'lsa - bu tekshiruv o'tkazib yuboriladi
    (checkin baribir davom etadi, faqat masofa solishtirilmaydi).
-2. **Yuz** - selfi Claude (AI)'ning ko'rish qobiliyati orqali direktor yuklagan namuna rasm bilan
+2. **Yuz** - selfi Claude (AI)'ning ko'rish qobiliyati orqali direktor yuklagan namuna rasm(lar) bilan
    solishtiriladi. Boshqa odam bo'lsa yoki yuz aniq ko'rinmasa rad etiladi. *(Bu professional biometrik
    tizim emas - umumiy AI yordamida oddiy tekshiruv, lekin boshqa odam almashtirilgan holatni ushlab qolish
    uchun yetarli.)*
@@ -441,6 +441,15 @@ Ikkalasi ham o'tsagina shu kun shu guruh uchun davomat kiritish ochiladi ("Avval
 bloklanadi, aks holda). Filial joylashuvi direktor tomonidan "Filiallar" bo'limida xaritadan nuqta bosib
 belgilanadi. Namuna rasmi hali yuklanmagan xodimlarga hech qanday ta'sir qilmaydi - ular avvalgidek
 to'g'ridan-to'g'ri davomat kirita oladi (rasm yuklangandan keyingina "Men keldim" talab qilina boshlaydi).
+
+### Qo'shimcha burchaklardan namuna rasm (aniqlikni oshirish uchun, ixtiyoriy)
+
+Asosiy ("old tomondan") namuna rasmdan tashqari, direktor xohlasa, xuddi telefonda Face ID sozlashda
+bo'lgani kabi, **chap** va **o'ng** tomondan ham qo'shimcha namuna rasm yuklab qo'yishi mumkin. Checkin
+vaqtida o'qituvchining selfisi yuklangan barcha namuna rasmlarning har biriga alohida emas, balki
+bittasiga mos kelsagina (ya'ni eng kamida bittasiga mos kelsa yetarli) tasdiqlanadi - bu turli
+yorug'lik/burchakda olingan haqiqiy selfilarni bekorga rad etish holatlarini kamaytiradi. Bu rasmlar
+ham ixtiyoriy - ularsiz ham, faqat asosiy rasm bilan, funksiya avvalgidek ishlayveradi.
 
 **Diqqat (production uchun):** bu funksiya ishlashi uchun Render'da `ANTHROPIC_API_KEY` environment
 o'zgaruvchisi o'rnatilishi kerak (bo'lmasa, checkin "sozlanmagan" xatosi bilan rad etiladi). Xohlasa,
