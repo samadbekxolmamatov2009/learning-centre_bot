@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS teacher_checkins(
     id INTEGER PRIMARY KEY AUTOINCREMENT, teacher_id INTEGER NOT NULL,
     group_id INTEGER NOT NULL, day TEXT NOT NULL,
     distance_m REAL, photo BLOB,
+    status TEXT NOT NULL DEFAULT 'present',
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(teacher_id, group_id, day));
 CREATE TABLE IF NOT EXISTS groups(
@@ -242,6 +243,9 @@ class Database:
             await self.execute("ALTER TABLE branches ADD COLUMN lat REAL")
         if "lng" not in brcols:
             await self.execute("ALTER TABLE branches ADD COLUMN lng REAL")
+        tccols = [r["name"] for r in await self.fetchall("PRAGMA table_info(teacher_checkins)")]
+        if "status" not in tccols:
+            await self.execute("ALTER TABLE teacher_checkins ADD COLUMN status TEXT NOT NULL DEFAULT 'present'")
 
     async def close(self):
         pass
@@ -475,6 +479,22 @@ def checkin_window_ok(lesson_days, lesson_time, day) -> bool:
     o'sha kun davomida istalgan vaqtda (dars soatiga bog'liq emas). Dars kunlari
     belgilanmagan bo'lsa cheklovsiz - har doim True."""
     return lesson_day_ok(lesson_days, day)
+
+
+def checkin_arrival_status(lesson_days, lesson_time, day, now, late_after_min=10) -> str:
+    """Checkin qilingan payt guruhning dars boshlanish vaqtidan necha daqiqa keyin bo'lganiga
+    qarab 'present' (o'z vaqtida) yoki 'late' (kech qoldi) qaytaradi. Guruhda aniq dars vaqti
+    belgilanmagan bo'lsa (yoki shu kun dars kuni emas) har doim 'present'."""
+    t = lesson_time_for_day(lesson_days, lesson_time, str(day.isoweekday()))
+    if not t:
+        return "present"
+    try:
+        hh, mm = map(int, t.split(":"))
+    except ValueError:
+        return "present"
+    start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    late_min = (now - start).total_seconds() / 60
+    return "late" if late_min > late_after_min else "present"
 
 
 GRADE_SUGGESTED_PAY = {

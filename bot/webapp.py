@@ -5,6 +5,7 @@ rol bazadan olinadi. Hech qanday parol yoki alohida login yo'q.
 """
 import asyncio
 import base64
+import calendar
 import hashlib
 import hmac
 import html
@@ -163,7 +164,7 @@ async def api_me(request):
     is_assistant = role == "teacher" and await D.is_assistant(db, uid)
     self_checkin_enabled = False
     self_checkin_branches = []
-    if role == "teacher" and not is_assistant:
+    if not is_assistant and (role == "teacher" or also_teaches):
         t = await db.fetchone("SELECT self_checkin_enabled FROM teachers WHERE tg_id=?", (uid,))
         self_checkin_enabled = bool(t and t["self_checkin_enabled"])
         if self_checkin_enabled:
@@ -179,10 +180,11 @@ async def api_me(request):
 
 
 async def _checkin_status(db, g, uid, role, day, today):
-    """Shu guruhda, shu kunda o'qituvchi 'Men keldim' orqali o'zini tasdiqlashi kerakmi va
-    agar kerak bo'lsa, buni bugun allaqachon qilganmi. Faqat bugungi kun uchun va aynan
-    guruhning o'ziga biriktirilgan o'qituvchi (yordamchi emas) submit qilayotganda ishlaydi."""
-    if role != "teacher" or day != today or not g["teacher_id"] or uid != g["teacher_id"]:
+    """Shu guruhda, shu kunda o'qituvchi (yoki o'zi dars beradigan direktor/admin) 'Men keldim'
+    orqali o'zini tasdiqlashi kerakmi va agar kerak bo'lsa, buni bugun allaqachon qilganmi.
+    Faqat bugungi kun uchun va aynan guruhning o'ziga biriktirilgan shaxs (yordamchi emas,
+    rolidan qat'i nazar) submit qilayotganda ishlaydi."""
+    if day != today or not g["teacher_id"] or uid != g["teacher_id"]:
         return False, True
     t = await db.fetchone("SELECT self_checkin_enabled FROM teachers WHERE tg_id=?", (g["teacher_id"],))
     if not t or not t["self_checkin_enabled"]:
@@ -190,7 +192,7 @@ async def _checkin_status(db, g, uid, role, day, today):
     if not D.checkin_window_ok(g["lesson_days"], g["lesson_time"], day):
         return False, True
     done = await db.fetchone(
-        "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND day=?",
+        "SELECT 1 FROM teacher_checkins WHERE teacher_id=? AND day=? AND status<>'absent'",
         (g["teacher_id"], day.isoformat()))
     return True, bool(done)
 
@@ -267,11 +269,10 @@ async def api_attendance_post(request):
 
 
 async def api_group_checkin_post(request):
-    """O'qituvchi 'Men keldim' tugmasi: joylashuvini va selfisini yuboradi, server filial
-    joylashuvi bilan masofani va yuzini namuna rasm bilan solishtirib tasdiqlaydi."""
+    """'Men keldim' tugmasi (o'qituvchi yoki o'zi dars beradigan direktor/admin): joylashuvini
+    va selfisini yuboradi, server filial joylashuvi bilan masofani va yuzini namuna rasm bilan
+    solishtirib tasdiqlaydi."""
     uid, role, _ = await auth(request)
-    if role != "teacher":
-        return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
     try:
         gid = int(request.match_info["gid"])
@@ -306,21 +307,23 @@ async def api_group_checkin_post(request):
     matched, note = await FV.verify_same_person(t["ref_photo"], photo)
     if not matched:
         return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
-    today = D.today_local().isoformat()
+    now = D.now_local()
+    today = now.date()
+    status = D.checkin_arrival_status(g["lesson_days"], g["lesson_time"], today, now)
     await db.execute(
-        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo) VALUES(?,?,?,?,?) "
-        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, photo=excluded.photo",
-        (uid, gid, today, dist, photo))
+        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo, status) VALUES(?,?,?,?,?,?) "
+        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, "
+        "photo=excluded.photo, status=excluded.status",
+        (uid, gid, today.isoformat(), dist, photo, status))
     return web.json_response({"ok": True})
 
 
 async def api_self_checkin_post(request):
-    """Alohida 'O'zimni davomat qilish' bo'limi: o'qituvchi biror guruhni ochmasdan,
-    o'zi filialini tanlab, joylashuvi va selfisi orqali tasdiqlaydi - bu shu kungi
-    barcha guruhlari uchun 'Men keldim' talabini birdaniga qondiradi."""
+    """Alohida 'O'zimni davomat qilish' bo'limi (o'qituvchi yoki o'zi dars beradigan
+    direktor/admin): biror guruhni ochmasdan, o'zi filialini tanlab, joylashuvi va selfisi
+    orqali tasdiqlaydi - bu shu kungi barcha guruhlari uchun 'Men keldim' talabini birdaniga
+    qondiradi."""
     uid, role, _ = await auth(request)
-    if role != "teacher":
-        return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
     if await D.is_assistant(db, uid):
         return bad("Bu funksiya faqat o'qituvchining o'zi uchun", 403)
@@ -346,9 +349,10 @@ async def api_self_checkin_post(request):
         (uid, branch_id))
     if not groups:
         return bad("Siz bu filialda dars bermaysiz")
-    today = D.today_local()
-    gid = next((g["id"] for g in groups if D.checkin_window_ok(g["lesson_days"], g["lesson_time"], today)), None)
-    if gid is None:
+    now = D.now_local()
+    today = now.date()
+    group = next((g for g in groups if D.checkin_window_ok(g["lesson_days"], g["lesson_time"], today)), None)
+    if group is None:
         return bad("Bugun bu filialdagi guruhlaringiz uchun dars kuni emas.")
     b = await db.fetchone("SELECT lat, lng FROM branches WHERE id=?", (branch_id,))
     dist = None
@@ -359,11 +363,131 @@ async def api_self_checkin_post(request):
     matched, note = await FV.verify_same_person(t["ref_photo"], photo)
     if not matched:
         return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
+    status = D.checkin_arrival_status(group["lesson_days"], group["lesson_time"], today, now)
     await db.execute(
-        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo) VALUES(?,?,?,?,?) "
-        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, photo=excluded.photo",
-        (uid, gid, today.isoformat(), dist, photo))
+        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo, status) VALUES(?,?,?,?,?,?) "
+        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, "
+        "photo=excluded.photo, status=excluded.status",
+        (uid, group["id"], today.isoformat(), dist, photo, status))
     return web.json_response({"ok": True})
+
+
+def _month_range(month_str):
+    """'YYYY-MM' -> (oyning 1-kuni, oyning oxirgi kuni) date obyektlari."""
+    y, m = map(int, month_str.split("-"))
+    first = date(y, m, 1)
+    last = date(y, m, calendar.monthrange(y, m)[1])
+    return first, last
+
+
+async def api_staff_attendance_get(request):
+    """Xodimlar (o'zi davomat olish yoqilgan o'qituvchi/direktor/admin) davomati bo'yicha
+    oylik qisqa hisobot: har bir kishi uchun necha dars kuni kutilgan, nechtasida o'z vaqtida
+    keldi, nechtasida kech qoldi, nechtasida umuman kelmadi."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    scope = await D.admin_branch_scope(db, uid, role)
+    month = request.query.get("month") or D.current_month()
+    try:
+        first, last = _month_range(month)
+    except Exception:
+        return bad("Oy noto'g'ri")
+    today = D.today_local()
+    end = min(last, today - timedelta(days=1))
+    sql = ("SELECT t.tg_id AS id, u.full_name AS name, "
+           "GROUP_CONCAT(DISTINCT g.lesson_days) AS all_days "
+           "FROM teachers t JOIN users u ON u.tg_id=t.tg_id "
+           "LEFT JOIN groups g ON g.teacher_id=t.tg_id AND g.archived=0")
+    args = ()
+    if scope is not None:
+        sql += " AND g.branch_id=?"
+        args = (scope,)
+    sql += " WHERE t.self_checkin_enabled=1 GROUP BY t.tg_id ORDER BY u.full_name"
+    teachers = await db.fetchall(sql, args)
+    rows = await db.fetchall(
+        "SELECT teacher_id, day, status FROM teacher_checkins WHERE day BETWEEN ? AND ?",
+        (first.isoformat(), last.isoformat()))
+    by_day = {}
+    for r in rows:
+        by_day.setdefault((r["teacher_id"], r["day"]), []).append(r["status"])
+
+    def best(statuses):
+        if "present" in statuses:
+            return "present"
+        if "late" in statuses:
+            return "late"
+        return "absent"
+
+    out = []
+    for t in teachers:
+        days_set = {d for d in (t["all_days"] or "").split(",") if d}
+        total = present = late = absent = 0
+        d = first
+        while d <= end:
+            if str(d.isoweekday()) in days_set:
+                total += 1
+                statuses = by_day.get((t["id"], d.isoformat()))
+                st = best(statuses) if statuses else "absent"
+                if st == "present":
+                    present += 1
+                elif st == "late":
+                    late += 1
+                else:
+                    absent += 1
+            d += timedelta(days=1)
+        pct = round((present + late) * 100 / total) if total else None
+        out.append({"id": t["id"], "name": t["name"], "total": total,
+                   "present": present, "late": late, "absent": absent, "pct": pct})
+    return web.json_response({"month": month, "teachers": out})
+
+
+async def api_staff_attendance_detail_get(request):
+    """Bitta xodim uchun tanlangan oydagi har bir dars kuni bo'yicha davomat holati."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        tid = int(request.match_info["tid"])
+    except ValueError:
+        return bad("ID noto'g'ri")
+    month = request.query.get("month") or D.current_month()
+    try:
+        first, last = _month_range(month)
+    except Exception:
+        return bad("Oy noto'g'ri")
+    t = await db.fetchone("SELECT u.full_name AS name FROM teachers t JOIN users u ON u.tg_id=t.tg_id "
+                          "WHERE t.tg_id=?", (tid,))
+    if not t:
+        return bad("Topilmadi", 404)
+    today = D.today_local()
+    gcols = await db.fetchall(
+        "SELECT lesson_days FROM groups WHERE teacher_id=? AND archived=0", (tid,))
+    days_set = set()
+    for g in gcols:
+        days_set |= {d for d in (g["lesson_days"] or "").split(",") if d}
+    rows = await db.fetchall(
+        "SELECT day, status FROM teacher_checkins WHERE teacher_id=? AND day BETWEEN ? AND ?",
+        (tid, first.isoformat(), last.isoformat()))
+    by_day = {}
+    for r in rows:
+        prev = by_day.get(r["day"])
+        if prev is None or (prev == "absent") or (prev == "late" and r["status"] == "present"):
+            by_day[r["day"]] = r["status"]
+    days_out = []
+    d = first
+    end = min(last, today)
+    while d <= end:
+        if str(d.isoweekday()) in days_set:
+            if d == today and d.isoformat() not in by_day:
+                st = "pending"
+            else:
+                st = by_day.get(d.isoformat(), "absent")
+            days_out.append({"day": d.isoformat(), "weekday": WD_SHORT[str(d.isoweekday())], "status": st})
+        d += timedelta(days=1)
+    return web.json_response({"month": month, "name": t["name"], "days": days_out})
 
 
 async def _gather_salaries(db, month, branch_id=None):
@@ -2444,6 +2568,8 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_post("/api/teachers/{tid}/ref-photo", api_teacher_ref_photo_post)
     app.router.add_post("/api/groups/{gid}/checkin", api_group_checkin_post)
     app.router.add_post("/api/self-checkin", api_self_checkin_post)
+    app.router.add_get("/api/staff-attendance", api_staff_attendance_get)
+    app.router.add_get("/api/staff-attendance/{tid}", api_staff_attendance_detail_get)
     app.router.add_delete("/api/teachers/{tid}", api_teacher_delete)
     app.router.add_get("/api/teachers/{tid}/assistants", api_assistants_get)
     app.router.add_post("/api/teachers/{tid}/assistants", api_assistant_post)

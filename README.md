@@ -477,3 +477,27 @@ Muvaffaqiyatli bo'lsa, bu bitta harakat **o'sha kungi barcha guruhlari** uchun "
 birdaniga qondiradi (har bir guruhga alohida kirib checkin qilish shart emas) - shundan keyin istalgan
 guruhida to'g'ridan-to'g'ri davomat olishi mumkin. Bu bo'lim faqat o'qituvchining o'ziga tegishli -
 yordamchilar (assistentlar) uning o'rniga bu orqali davomat qila olmaydi.
+
+### Direktor/admin o'zi dars bersa
+
+Agar direktor yoki admin o'zi ham biror guruhga o'qituvchi sifatida biriktirilgan bo'lsa ("Xodimlar"
+bo'limida u ham o'qituvchilar ro'yxatida ko'rinadi), unga ham xuddi oddiy o'qituvchidek "📍 Men keldim"
+va alohida "📍 O'zim" bo'limi orqali o'zini tasdiqlash imkoniyati beriladi - buning uchun ham uning
+"O'zi davomat olish" tugmasini direktor (yoki o'zi, agar u ham direktor bo'lsa) yoqishi va namuna rasmini
+yuklashi kerak. Bu faqat uning rolidan qat'i nazar, aynan o'sha guruhning biriktirilgan o'qituvchisi
+bo'lgandagina ishlaydi (yordamchilar bunda ham istisno).
+
+### Xodimlar davomati hisoboti
+
+"Xodimlar" bo'limida direktor/admin uchun **"📅 Xodimlar davomati"** tugmasi chiqadi - bu yerda "O'zi
+davomat olish" yoqilgan har bir xodim (o'qituvchi, shuningdek o'zi dars beradigan direktor/admin) uchun
+oylik hisobot ko'rsatiladi: necha dars kuni kutilgan edi, nechtasida o'z vaqtida keldi (✅), nechtasida
+kech qoldi (🕒), nechtasida umuman kelmadi (❌) va umumiy davomat foizi. Oy chipslari orqali oxirgi 6 oy
+orasida tanlash mumkin. Xodim ustiga bosilsa, o'sha oydagi har bir dars kuni bo'yicha kun-kun tafsilot
+ochiladi.
+
+Agar o'qituvchi (yoki shu tarzda dars beradigan direktor/admin) dars vaqti boshlangandan keyin 1 soat
+o'tib ham "Men keldim" qilmasa, tizim avtomatik ravishda o'sha kunni "kelmagan" (❌) deb belgilaydi -
+lekin agar o'qituvchi shundan keyin ham chinakamiga kelib checkin qilsa, bu "kelmagan" belgisi haqiqiy
+checkin bilan almashtiriladi (kech qolgan, ammo kelgan hisoblanadi). Faqat o'tgan (tugagan) kunlar
+hisoblanadi - bugungi kun hali tugamagani uchun hisobotga kiritilmaydi.
