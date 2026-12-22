@@ -331,7 +331,7 @@ function getLocation() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error("Qurilmangiz joylashuvni qo'llab-quvvatlamaydi"));
     navigator.geolocation.getCurrentPosition(
-      pos => resolve({lat: pos.coords.latitude, lng: pos.coords.longitude}),
+      pos => resolve({lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy}),
       err => reject(new Error("Joylashuvga ruxsat berilmadi yoki aniqlab bo'lmadi")),
       {enableHighAccuracy: true, timeout: 15000});
   });
@@ -1230,11 +1230,18 @@ function viewHrBranchForm() {
       <div class="sub" style="margin-top:4px">Bu filial ishga tushgan oy - shundan oldingi oylar uchun hech qachon
         qarzdorlik ko'rsatilmaydi. Bo'sh qoldirilsa, markazning umumiy sozlamasi ishlatiladi.</div></div>
     <div class="field"><label>Filial joylashuvi</label>
-      <div class="tools" style="margin:0 0 8px"><input id="branch_map_q" placeholder="Manzil yoki joy nomini yozing (masalan: Chilonzor, Toshkent)..." autocomplete="off">
+      <button type="button" class="abtn" style="width:100%;margin-bottom:8px" data-act="hr-branch-here" ${S.busy ? 'disabled' : ''}>📍 Men hozir shu filialdaman</button>
+      <div class="tools" style="margin:0 0 8px"><input id="branch_map_q" value="${esc(f.mapQ || '')}" placeholder="Manzil yoki xarita havolasi..." autocomplete="off"
+          onkeydown="if (event.key === 'Enter') { event.preventDefault(); searchBranchLocation(); }">
         <button type="button" data-act="hr-branch-map-search" ${S.busy ? 'disabled' : ''}>🔎 Qidirish</button></div>
       ${S.hr.bform.mapSearchErr ? `<div class="sub" style="color:var(--no);margin-bottom:6px">${esc(S.hr.bform.mapSearchErr)}</div>` : ''}
+      ${(f.mapResults || []).length ? `<div class="list" style="margin-bottom:8px">${f.mapResults.map((r, i) =>
+        `<div class="srow-row" data-act="hr-branch-pick" data-i="${i}"><div class="who"><div class="name">${esc(r.name)}</div>
+          <div class="meta">${esc(r.addr)}</div></div></div>`).join('')}</div>` : ''}
       <div class="mapbox" id="branch_map"></div>
-      <div class="sub" style="margin-top:4px" id="branch_map_sub">${f.lat != null ? `Tanlandi: ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : "Qidiruv orqali toping yoki xaritada bosib belgilang."}</div></div>
+      <div class="sub" style="margin-top:4px" id="branch_map_sub">${f.lat != null ? `Tanlandi: ${f.lat.toFixed(5)}, ${f.lng.toFixed(5)}` : "Hali belgilanmagan. Xaritada bosib ham belgilash mumkin."}</div>
+      <div class="sub" style="margin-top:4px">💡 Topilmasa: Google, Yandex yoki 2GIS'dan joy havolasini nusxalab, yuqoridagi maydonga
+        qo'ying. Yoki filialdagi odamdan Telegram'da joylashuv (📎 → Joylashuv) so'rab, uni botga yuboring.</div></div>
     <div class="form-actions"><button class="secondary" data-act="hr-back">Bekor qilish</button>
       <button class="primary" data-act="hr-branch-save" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Saqlanmoqda…' : 'Saqlash'}</button></div>
     ${isEdit ? `<button class="abtn" style="width:100%;margin-top:20px" data-act="hr-branch-assign" data-id="${f.id}">
@@ -1256,7 +1263,7 @@ function initBranchMap() {
   if (_branchMap) { _branchMap.remove(); _branchMap = null; _branchMarker = null; }
   const f = S.hr.bform;
   const center = (f.lat != null && f.lng != null) ? [f.lat, f.lng] : [41.2995, 69.2401];
-  _branchMap = L.map(el).setView(center, f.lat != null ? 15 : 11);
+  _branchMap = L.map(el).setView(center, f.lat != null ? 17 : 11);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19,
     attribution: '&copy; OpenStreetMap'}).addTo(_branchMap);
   if (f.lat != null && f.lng != null) _branchMarker = L.marker(center, {draggable:true}).addTo(_branchMap);
@@ -1271,22 +1278,53 @@ function initBranchMap() {
   _branchMap.on('click', e => setPoint(e.latlng.lat, e.latlng.lng));
   setTimeout(() => { if (_branchMap) _branchMap.invalidateSize(); }, 50);
 }
-async function searchBranchLocation() {
-  const q = (document.getElementById('branch_map_q').value || '').trim();
-  if (!q) return;
-  S.busy = true; S.hr.bform.mapSearchErr = ''; render();
-  try {
-    const url = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q);
-    const resp = await fetch(url, {headers: {'Accept-Language': 'uz,ru,en'}});
+function keepBranchInputs() {  // qayta chizishda yozilgan nom/oy/qidiruv o'chib ketmasin
+  const f = S.hr.bform, v = id => (document.getElementById(id) || {}).value || '';
+  f.name = v('b_name'); f.debt_floor_month = v('b_floor'); f.mapQ = v('branch_map_q').trim();
+  f.mapSearchErr = ''; f.mapResults = [];
+  return f;
+}
+async function branchMapJob(job) {
+  const f = keepBranchInputs();
+  S.busy = true; render();
+  try { await job(f); } catch (e) { f.mapSearchErr = e.message || "Xatolik, qayta urinib ko'ring"; }
+  S.busy = false;
+  if (S.hr.bform === f) render();
+}
+function branchHere() {
+  return branchMapJob(async f => {
+    const loc = await getLocation();
+    f.lat = loc.lat; f.lng = loc.lng;
+    if (loc.acc > 100) f.mapSearchErr = `Telefon joyni taxminan aniqladi (±${Math.round(loc.acc)} m). Belgini xaritada to'g'rilab qo'ying.`;
+  });
+}
+function searchBranchLocation() {
+  return branchMapJob(async f => {
+    const q = f.mapQ;
+    if (!q) return;
+    if (/https?:\/\//.test(q) || /^\(?-?\d+\.\d+[\s,]+-?\d+\.\d+\)?$/.test(q)) {
+      const r = await api('/api/map-link', {method:'POST', body: JSON.stringify({text: q})});
+      f.lat = r.lat; f.lng = r.lng;
+      return;
+    }
+    const resp = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=uz&q=' +
+      encodeURIComponent(q), {headers: {'Accept-Language': 'uz,ru,en'}});
     if (!resp.ok) throw new Error("Qidiruv xizmati javob bermadi, qayta urinib ko'ring");
-    const results = await resp.json();
-    if (!results.length) throw new Error("Topilmadi, boshqacha nom bilan (masalan tuman/shahar bilan birga) urinib ko'ring");
-    S.hr.bform.lat = parseFloat(results[0].lat);
-    S.hr.bform.lng = parseFloat(results[0].lon);
-  } catch (e) {
-    S.hr.bform.mapSearchErr = e.message || "Qidiruvda xatolik, qayta urinib ko'ring";
-  }
-  S.busy = false; render();
+    const results = (await resp.json()).map(r => {
+      const parts = r.display_name.split(', ');
+      return {lat: parseFloat(r.lat), lng: parseFloat(r.lon), name: parts[0], addr: parts.slice(1).join(', ')};
+    });
+    if (!results.length) throw new Error("Topilmadi. Ko'cha yoki tuman nomini yozing yoki xarita havolasini qo'ying.");
+    if (results.length === 1) { f.lat = results[0].lat; f.lng = results[0].lng; }
+    else f.mapResults = results;
+  });
+}
+function pickBranchResult(i) {
+  const r = (S.hr.bform.mapResults || [])[i];
+  if (!r) return;
+  const f = keepBranchInputs();
+  f.lat = r.lat; f.lng = r.lng;
+  render();
 }
 async function hrSaveBranch() {
   const f = S.hr.bform;
@@ -2594,6 +2632,8 @@ document.addEventListener('click', e => {
   else if (act === 'hr-branch-open') hrOpenBranch(id);
   else if (act === 'hr-branch-save') hrSaveBranch();
   else if (act === 'hr-branch-map-search') searchBranchLocation();
+  else if (act === 'hr-branch-here') branchHere();
+  else if (act === 'hr-branch-pick') pickBranchResult(Number(t.dataset.i));
   else if (act === 'hr-branch-del') hrDeleteBranch(Number(t.dataset.id));
   else if (act === 'hr-branch-assign') hrAssignUnassigned(Number(t.dataset.id));
   else if (act === 'hr-orphans-del') hrDeleteOrphans();

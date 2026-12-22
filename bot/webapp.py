@@ -22,6 +22,7 @@ from aiohttp import web
 from . import attendance as A
 from . import db as D
 from . import faceverify as FV
+from . import maplink
 from .config import BOT_TOKEN, CENTER_NAME, CHECKIN_RADIUS_M
 from .handlers import normalize_phone, can_access_group
 
@@ -696,6 +697,22 @@ def _clean_latlng(body):
     lat, lng = float(lat), float(lng)
     assert -90 <= lat <= 90 and -180 <= lng <= 180
     return lat, lng
+
+
+async def api_map_link(request):
+    """Xarita havolasi yoki koordinata matnidan filial joylashuvini aniqlaydi (faqat direktor)."""
+    _, role, _ = await auth(request)
+    if role != "director":
+        return bad("Ruxsat yo'q", 403)
+    try:
+        text = str((await request.json())["text"])[:2000]
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    try:
+        lat, lng = await maplink.resolve(text)
+    except ValueError as e:
+        return bad(str(e))
+    return web.json_response({"lat": lat, "lng": lng})
 
 
 async def api_branch_post(request):
@@ -2560,6 +2577,7 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_get("/api/groups", api_groups)
     app.router.add_get("/api/branches", api_branches_get)
     app.router.add_post("/api/branches", api_branch_post)
+    app.router.add_post("/api/map-link", api_map_link)
     app.router.add_patch("/api/branches/{bid}", api_branch_patch)
     app.router.add_post("/api/branches/{bid}/assign-unassigned", api_branch_assign_unassigned)
     app.router.add_delete("/api/branches/{bid}", api_branch_delete)
