@@ -140,7 +140,7 @@ async def cp_student(c: CallbackQuery, db):
     b = InlineKeyboardBuilder()
     for p in pays:
         method = D.PAY_METHODS.get(p["method"])
-        b.button(text=f"{p['month']} | {money(p['amount'])} | {str(p['created_at'])[:16]}" +
+        b.button(text=f"{p['month']} | {money(p['amount'])} | {D.show_time(p['created_at'])}" +
                       (f" | {method}" if method else ""),
                  callback_data=f"cp:{p['id']}")
     b.adjust(1)

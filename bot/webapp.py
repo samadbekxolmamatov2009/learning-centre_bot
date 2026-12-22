@@ -1040,7 +1040,7 @@ async def api_payments_get(request):
     rows = await db.fetchall("SELECT * FROM payments WHERE student_id=? ORDER BY id DESC LIMIT 10", (sid,))
     return web.json_response({"payments": [{"id": r["id"], "amount": r["amount"], "month": r["month"],
                                             "method": D.PAY_METHODS.get(r["method"], ""),
-                                            "created_at": str(r["created_at"])} for r in rows]})
+                                            "created_at": D.show_time(r["created_at"])} for r in rows]})
 
 
 async def api_payment_delete(request):
@@ -1122,7 +1122,7 @@ async def api_advances_get(request):
     rows = await db.fetchall("SELECT * FROM advances WHERE teacher_id=? AND month=? ORDER BY created_at DESC",
                              (tid, month))
     return web.json_response({"advances": [{"id": r["id"], "amount": r["amount"], "note": r["note"],
-                                            "created_at": str(r["created_at"])} for r in rows]})
+                                            "created_at": D.show_time(r["created_at"])} for r in rows]})
 
 
 async def api_advance_post(request):
@@ -1366,8 +1366,8 @@ def lead_out(r, gname=None):
             "grade": r["grade"], "source": r["source"], "branch_id": r["branch_id"], "note": r["note"],
             "status": r["status"], "status_label": D.LEAD_STATUS_LABELS[r["status"]],
             "group_id": r["group_id"], "group_name": gname,
-            "lost_reason": r["lost_reason"], "trial_at": r["trial_at"], "created_at": str(r["created_at"]),
-            "decided_at": str(r["decided_at"]) if r["decided_at"] else None}
+            "lost_reason": r["lost_reason"], "trial_at": r["trial_at"], "created_at": D.show_time(r["created_at"]),
+            "decided_at": D.show_time(r["decided_at"]) if r["decided_at"] else None}
 
 
 async def api_leads_get(request):

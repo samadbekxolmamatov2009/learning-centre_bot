@@ -418,6 +418,13 @@ def utc_str_to_local(s: str) -> datetime | None:
     return dt.astimezone(timezone(timedelta(hours=TZ_OFFSET)))
 
 
+def show_time(s) -> str:
+    """Bazadagi UTC vaqtni odamga ko'rsatish uchun: Toshkent vaqti, 'YYYY-MM-DD HH:MM'.
+    Bazadan olingan created_at/decided_at doim shu orqali ko'rsatilishi kerak."""
+    dt = utc_str_to_local(str(s or ""))
+    return dt.strftime("%Y-%m-%d %H:%M") if dt else str(s or "")
+
+
 def current_month() -> str:
     return today_local().strftime("%Y-%m")
 
