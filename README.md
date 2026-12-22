@@ -395,6 +395,12 @@ faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'
 - AI chekning haqiqiyligini **tekshira olmaydi** - pul tushganini kassir o'zi tekshirishi kerak.
 - `ANTHROPIC_API_KEY` kerak. Xabar matni va chek rasmi Anthropic'ga yuboriladi, o'quvchilar ro'yxati yuborilmaydi.
 
+## Guruh tushumi nimadan yig'ilgan
+Panelda guruh kartasidagi **"💵 Tushum qaysi to'lovlardan?"** tugmasi tanlangan oydagi har bir to'lovni ko'rsatadi
+(kim, qancha, qachon kiritilgan) va 🗑 bilan o'chirish mumkin. O'quvchilar ro'yxatida ko'rinmaydigan to'lovlar
+⚠️ bilan belgilanadi: o'chirilgan (arxivdagi) yoki boshqa guruhga o'tgan o'quvchi, bir oyda bir nechta to'lov.
+O'quvchini o'chirish uning to'lovlarini o'chirmaydi (tarix saqlanadi), shuning uchun ular tushumda qoladi.
+
 ## To'lov cheki
 To'lov kiritilganda chek (PDF) **endi avtomatik yuborilmaydi** (vaqt yo'qotmaslik uchun) — faqat talab bo'yicha:
 Mini App'da o'quvchi kartochkasidagi "📜 To'lovlar tarixi"da har bir to'lov qatorida **"🧾"** tugmasi, chatda esa

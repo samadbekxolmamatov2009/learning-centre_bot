@@ -490,6 +490,7 @@ function viewDone() {
 async function loadDash(branchId, month) {
   if (branchId !== undefined) S.dashBranch = branchId;
   if (month !== undefined) S.dashMonth = month;
+  S.dashPays = null;
   $app.innerHTML = '<div class="spin"></div>';
   try {
     if (!S.dashBranches) { const b = await api('/api/branches'); S.dashBranches = b.branches; }
@@ -532,6 +533,33 @@ async function notifyDebtors(groupId) {
 function pctBar(label, pct, color, text) {
   return `<div class="mini"><span class="lab">${label}</span><div class="tr"><div class="fi" style="width:${Math.min(100, pct || 0)}%;background:${color}"></div></div><span class="val">${text}</span></div>`;
 }
+function viewDashPays(gid) {
+  const p = S.dashPays;
+  if (!p || p.gid !== gid) return '';
+  if (!p.list) return '<div class="spin" style="margin:12px auto"></div>';
+  return `<div class="list" style="margin-bottom:8px">${p.list.map(x => `<div class="srow-row"><div class="who">
+      <div class="name">${esc(x.name)} · ${money(x.amount)} so'm</div>
+      <div class="meta">Kiritilgan: ${esc(x.created_at)}${x.method ? ' · ' + esc(x.method) : ''}</div>
+      ${x.note ? `<div class="meta" style="color:var(--no)">⚠️ ${esc(x.note)}</div>` : ''}</div>
+      <button class="iconbtn" style="width:40px;height:40px;font-size:16px" data-act="dash-pay-del" data-id="${x.id}">🗑</button></div>`).join('')}</div>`;
+}
+async function toggleDashPays(gid) {
+  if (S.dashPays && S.dashPays.gid === gid) { S.dashPays = null; return render(); }
+  const p = S.dashPays = {gid, list: null}; render();
+  try { p.list = (await api(`/api/groups/${gid}/payments?month=${S.dash.month}`)).payments; }
+  catch (e) { S.dashPays = null; alert(e.message); }
+  if (S.view === 'dash') render();
+}
+async function deleteDashPay(pid) {
+  const x = S.dashPays.list.find(v => v.id === pid), gid = S.dashPays.gid;
+  const msg = `${x.name}: ${money(x.amount)} so'm to'lov (${S.dash.month}) o'chirilsinmi?`;
+  const ok = tg && tg.showConfirm ? await new Promise(r => tg.showConfirm(msg, r)) : confirm(msg);
+  if (!ok) return;
+  try { await api(`/api/payments/${pid}`, {method:'DELETE'}); } catch (e) { return alert(e.message); }
+  haptic('medium');
+  await loadDash();
+  if (S.dash.groups.some(g => g.id === gid && g.income)) await toggleDashPays(gid);
+}
 function viewDash() {
   const d = S.dash, m = d.months;
   const idx = m.findIndex(x => x.month === d.month);
@@ -569,6 +597,7 @@ function viewDash() {
     ${groups.map(g => { const dpg = g.students ? Math.round(g.debtors * 100 / g.students) : 0;
       return `<div class="gbox"><div class="hd">${esc(g.name)}<span>${esc(g.teacher)}</span></div>
       <div class="sub" style="margin-top:2px">${g.students} o'quvchi · tushum ${short(g.income)}</div>
+      ${g.income ? `<button class="abtn" style="width:100%;margin:8px 0" data-act="dash-pays" data-id="${g.id}">💵 Tushum qaysi to'lovlardan?${S.dashPays && S.dashPays.gid === g.id ? ' ▲' : ' ▼'}</button>${viewDashPays(g.id)}` : ''}
       ${pctBar('Qarzdor', dpg, 'var(--no)', g.debtors + ' ta')}
       ${pctBar('Davomat', g.att, 'var(--ok)', g.att === null ? '—' : g.att + '%')}
       ${d.role === 'director' && g.debtors > 0 ? `<button class="abtn" style="width:100%;margin-top:10px"
@@ -2603,6 +2632,8 @@ document.addEventListener('click', e => {
   else if (act === 'dash-branch') loadDash(t.dataset.id ? Number(t.dataset.id) : null);
   else if (act === 'dash-month') loadDash(undefined, t.dataset.month);
   else if (act === 'debtors-notify-all') notifyDebtors(null);
+  else if (act === 'dash-pays') toggleDashPays(Number(t.dataset.id));
+  else if (act === 'dash-pay-del') deleteDashPay(Number(t.dataset.id));
   else if (act === 'debtors-notify-group') notifyDebtors(Number(t.dataset.id));
   else if (act === 'rank-open') loadRanking();
   else if (act === 'rank-back') rankBack();
