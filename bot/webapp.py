@@ -22,6 +22,7 @@ from aiohttp import web
 from . import attendance as A
 from . import db as D
 from . import faceverify as FV
+from . import jadval as J
 from . import maplink
 from .config import BOT_TOKEN, CENTER_NAME, CHECKIN_RADIUS_M
 from .handlers import normalize_phone, can_access_group
@@ -2382,6 +2383,46 @@ async def api_group_patch(request):
     return web.json_response({"ok": True})
 
 
+async def _schedule_groups(db, uid, role):
+    scope = await D.admin_branch_scope(db, uid, role)
+    sql = ("SELECT g.id, g.name, g.lesson_days, g.lesson_time, u.full_name AS teacher FROM groups g "
+           "LEFT JOIN users u ON u.tg_id=g.teacher_id WHERE g.archived=0")
+    return await db.fetchall(sql + (" AND g.branch_id=?" if scope is not None else "") + " ORDER BY g.name",
+                             (scope,) if scope is not None else ())
+
+
+async def api_schedule_suggest(request):
+    """Jadvali to'liq bo'lmagan yoki nomidagidan farq qiladigan guruhlar, nomidan topilgan taklif bilan."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    missing, differ = J.suggest(await _schedule_groups(request.app["db"], uid, role))
+    return web.json_response({"missing": missing, "differ": differ})
+
+
+async def api_schedule_bulk(request):
+    """Bir nechta guruh jadvalini bir yo'la saqlaydi (hammasi yoki hech biri)."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        items = [(int(i["id"]), str(i["days"]), str(i["time"])) for i in (await request.json())["items"]]
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    names = {g["id"]: g["name"] for g in await _schedule_groups(db, uid, role)}
+    if not items:
+        return bad("Guruh tanlanmagan")
+    for gid, days, tm in items:
+        if gid not in names:
+            return bad("Guruh topilmadi yoki ruxsat yo'q", 403)
+        if not J.valid(days, tm):
+            return bad(f"{names[gid]}: dars kuni yoki vaqti noto'g'ri")
+    await db.batch([("UPDATE groups SET lesson_days=?, lesson_time=? WHERE id=?",
+                     (",".join(sorted(days.split(","))), tm, gid)) for gid, days, tm in items])
+    return web.json_response({"ok": True, "saved": len(items)})
+
+
 async def api_group_delete(request):
     uid, role, _ = await auth(request)
     if role not in ("admin", "director"):
@@ -2628,6 +2669,8 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_post("/api/branches/{bid}/assign-unassigned", api_branch_assign_unassigned)
     app.router.add_delete("/api/branches/{bid}", api_branch_delete)
     app.router.add_post("/api/groups", api_groups_post)
+    app.router.add_get("/api/schedule-suggest", api_schedule_suggest)
+    app.router.add_post("/api/schedule-bulk", api_schedule_bulk)
     app.router.add_get("/api/students", api_students_get)
     app.router.add_post("/api/students", api_students_post)
     app.router.add_patch("/api/students/{sid}", api_student_patch)

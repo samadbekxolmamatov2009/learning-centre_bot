@@ -395,6 +395,12 @@ faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'
 - AI chekning haqiqiyligini **tekshira olmaydi** - pul tushganini kassir o'zi tekshirishi kerak.
 - `ANTHROPIC_API_KEY` kerak. Xabar matni va chek rasmi Anthropic'ga yuboriladi, o'quvchilar ro'yxati yuborilmaydi.
 
+## Dars jadvallarini guruh nomidan to'ldirish
+**O'quvchilar → 🗓** tugmasi (admin/direktor) jadvali yo'q guruhlarni bitta ekranda chiqaradi, kun va vaqt guruh nomidan
+oldindan to'ldiriladi: "A1 Toq kunlar 10:00 12:00" → Du Ch Ju 10:00. Toq = Du Ch Ju, juft = Se Pa Sh, birinchi vaqt -
+boshlanishi. Hech narsa tasdiqsiz saqlanmaydi. Nomi va jadvali boshqacha guruhlar alohida ko'rsatiladi va o'zi belgilanmaydi.
+Filial admini faqat o'z filialini ko'radi. Har kuni har xil vaqt bo'lsa, guruhning ⚙️ sozlamasidan kiritiladi.
+
 ## AI yordamchi (chatda, faqat direktor)
 **"🧠 AI yordamchi"** tugmasi (yoki `/yordamchi`) bosilgach, savol oddiy gap bilan yoziladi: "qaysi guruhda qarzdor
 ko'p?", "kim ketma-ket 3 ta dars qoldirdi?", "bugun qancha pul tushdi?". Davomini ham so'rash mumkin: "o'tgan oychi?".
