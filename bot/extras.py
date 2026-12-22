@@ -117,6 +117,38 @@ async def ph_save(m: Message, db, state: FSMContext):
     await m.answer(f"✅ Saqlandi: {phone or 'raqamsiz'}")
 
 
+# ---------------- Filial joylashuvi (Telegram joylashuvi orqali) ----------------
+@router.message(F.location, DIRECTOR)
+async def bl_ask(m: Message, db):
+    """Direktor joylashuvni yuborsa (o'ziniki yoki filialdagi odamdan forward), qaysi filialga
+    tegishli ekani so'raladi. Koordinata tugmaning o'zida turadi, holat saqlanmaydi."""
+    branches = await db.fetchall("SELECT id, name, lat FROM branches ORDER BY name")
+    if not branches:
+        return await m.answer("Avval ilovada Xodimlar bo'limidan filial qo'shing.")
+    b = InlineKeyboardBuilder()
+    for r in branches:
+        b.button(text=f"🏢 {r['name']}" + (" (almashtirish)" if r["lat"] is not None else ""),
+                 callback_data=f"brl:{r['id']}:{m.location.latitude:.6f}:{m.location.longitude:.6f}")
+    b.button(text="❌ Bekor qilish", callback_data="brl:0")
+    b.adjust(1)
+    await m.answer("📍 Bu qaysi filialning joylashuvi?", reply_markup=b.as_markup())
+
+
+@router.callback_query(F.data.startswith("brl:"), DIRECTOR)
+async def bl_save(c: CallbackQuery, db):
+    parts = c.data.split(":")
+    if len(parts) != 4:
+        await c.message.edit_text("Bekor qilindi.")
+        return await c.answer()
+    br = await db.fetchone("SELECT name FROM branches WHERE id=?", (int(parts[1]),))
+    if not br:
+        return await c.answer("Filial topilmadi", show_alert=True)
+    await db.execute("UPDATE branches SET lat=?, lng=? WHERE id=?",
+                     (float(parts[2]), float(parts[3]), int(parts[1])))
+    await c.message.edit_text(f"✅ {br['name']} filialining joylashuvi saqlandi.")
+    await c.answer()
+
+
 # ---------------- To'lovni bekor qilish ----------------
 @router.message(F.text == "↩️ To'lovni bekor qilish", STAFF)
 async def cp_start(m: Message, db):

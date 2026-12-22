@@ -452,8 +452,11 @@ ishga tushadi. Shundan keyin, o'sha o'qituvchi o'zining guruhiga davomat olishga
    uchun yetarli.)*
 
 Ikkalasi ham o'tsagina shu kun shu guruh uchun davomat kiritish ochiladi ("Avval tasdiqlang" xabari bilan
-bloklanadi, aks holda). Filial joylashuvi direktor tomonidan "Filiallar" bo'limida xaritadan nuqta bosib
-belgilanadi. Namuna rasmi hali yuklanmagan xodimlarga hech qanday ta'sir qilmaydi - ular avvalgidek
+bloklanadi, aks holda). Filial joylashuvi direktor tomonidan "Filiallar" bo'limida
+belgilanadi (to'rt yo'l: filialda turib "📍 Men hozir shu filialdaman"; manzil bo'yicha qidirib, natijalardan
+tanlash; Google/Yandex/2GIS havolasi yoki koordinatani qidiruv maydoniga qo'yish; xaritada nuqta bosish).
+Direktor joylashuvni Telegram'da botga yuborsa ham bo'ladi (📎 → Joylashuv, yoki filialdagi odamdan
+forward) - bot qaysi filialniki ekanini so'raydi va saqlaydi. Namuna rasmi hali yuklanmagan xodimlarga hech qanday ta'sir qilmaydi - ular avvalgidek
 to'g'ridan-to'g'ri davomat kirita oladi (rasm yuklangandan keyingina "Men keldim" talab qilina boshlaydi).
 
 ### Qo'shimcha burchaklardan namuna rasm (aniqlikni oshirish uchun, ixtiyoriy)
