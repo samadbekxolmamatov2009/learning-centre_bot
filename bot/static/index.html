@@ -2537,9 +2537,9 @@ document.addEventListener('click', e => {
   else if (act === 'back') backToGroups();
   else if (act === 'tab') {
     S.tab = t.dataset.tab;
-    if (t.dataset.tab === 'dash') ((S.dash && S.dashBranches) ? (S.view = 'dash', render()) : loadDash());
+    if (t.dataset.tab === 'dash') loadDash();  // doim serverdan: to'lov/o'quvchi o'zgargan bo'lishi mumkin
     else if (t.dataset.tab === 'stu') loadStudentsTab();
-    else if (t.dataset.tab === 'sal') (S.salary.data ? (S.view = 'sal', render()) : loadSalary());
+    else if (t.dataset.tab === 'sal') loadSalary(S.salary.month);
     else if (t.dataset.tab === 'hr') loadStaffTab();
     else if (t.dataset.tab === 'cert') loadCertTab();
     else if (t.dataset.tab === 'leads') loadLeadsTab();
