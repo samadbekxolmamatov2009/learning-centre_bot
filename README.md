@@ -396,7 +396,7 @@ faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'
 - `ANTHROPIC_API_KEY` kerak. Xabar matni va chek rasmi Anthropic'ga yuboriladi, o'quvchilar ro'yxati yuborilmaydi.
 
 ## Guruh tushumi nimadan yig'ilgan
-Panelda guruh kartasidagi **"💵 Tushum qaysi to'lovlardan?"** tugmasi tanlangan oydagi har bir to'lovni ko'rsatadi
+**Faqat direktorga** ko'rinadi. Panelda guruh kartasidagi **"💵 Tushum qaysi to'lovlardan?"** tugmasi tanlangan oydagi har bir to'lovni ko'rsatadi
 (kim, qancha, qachon kiritilgan) va 🗑 bilan o'chirish mumkin. O'quvchilar ro'yxatida ko'rinmaydigan to'lovlar
 ⚠️ bilan belgilanadi: o'chirilgan (arxivdagi) yoki boshqa guruhga o'tgan o'quvchi, bir oyda bir nechta to'lov.
 O'quvchini o'chirish uning to'lovlarini o'chirmaydi (tarix saqlanadi), shuning uchun ular tushumda qoladi.

@@ -597,7 +597,7 @@ function viewDash() {
     ${groups.map(g => { const dpg = g.students ? Math.round(g.debtors * 100 / g.students) : 0;
       return `<div class="gbox"><div class="hd">${esc(g.name)}<span>${esc(g.teacher)}</span></div>
       <div class="sub" style="margin-top:2px">${g.students} o'quvchi · tushum ${short(g.income)}</div>
-      ${g.income ? `<button class="abtn" style="width:100%;margin:8px 0" data-act="dash-pays" data-id="${g.id}">💵 Tushum qaysi to'lovlardan?${S.dashPays && S.dashPays.gid === g.id ? ' ▲' : ' ▼'}</button>${viewDashPays(g.id)}` : ''}
+      ${d.role === 'director' && g.income ? `<button class="abtn" style="width:100%;margin:8px 0" data-act="dash-pays" data-id="${g.id}">💵 Tushum qaysi to'lovlardan?${S.dashPays && S.dashPays.gid === g.id ? ' ▲' : ' ▼'}</button>${viewDashPays(g.id)}` : ''}
       ${pctBar('Qarzdor', dpg, 'var(--no)', g.debtors + ' ta')}
       ${pctBar('Davomat', g.att, 'var(--ok)', g.att === null ? '—' : g.att + '%')}
       ${d.role === 'director' && g.debtors > 0 ? `<button class="abtn" style="width:100%;margin-top:10px"
