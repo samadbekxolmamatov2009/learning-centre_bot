@@ -997,7 +997,12 @@ async def api_student_delete(request):
     s = await _student_access(db, uid, role, sid)
     if not s:
         return bad("Topilmadi yoki ruxsat yo'q", 404)
-    await D.archive_or_delete_student(db, sid, full_name, role)
+    mode = request.query.get("payments")
+    paid = await D.student_month_paid(db, sid)
+    if paid and mode not in ("keep", "drop"):  # avval xodimdan so'raladi
+        return web.json_response({"ok": False, "confirm_paid": paid, "month": D.current_month()})
+    await D.archive_or_delete_student(db, sid, full_name, role,
+                                      drop_month=D.current_month() if mode == "drop" else None)
     return web.json_response({"ok": True})
 
 

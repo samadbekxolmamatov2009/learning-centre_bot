@@ -758,14 +758,23 @@ async def group_last_month_paid(db, group_id, month=None):
     return {r["student_id"]: r["t"] for r in rows}
 
 
-async def archive_or_delete_student(db, sid, by_name="", by_role=""):
+async def archive_or_delete_student(db, sid, by_name="", by_role="", drop_month=None):
     """O'quvchi "o'chirilganda" hech qachon butunlay o'chmaydi - har doim yashirin/arxiv holatiga
     o'tkaziladi (to'lov, davomat, nazorat, sertifikat tarixi saqlanib qoladi - direktor keyinchalik
-    "Arxiv" bo'limidan kim/qachon o'chirgani va qaysi guruhda bo'lgani bilan ko'rishi mumkin)."""
-    await db.execute(
+    "Arxiv" bo'limidan kim/qachon o'chirgani va qaysi guruhda bo'lgani bilan ko'rishi mumkin).
+    drop_month berilsa, faqat shu oydagi to'lovlari ham o'chiriladi (xato kiritilgan o'quvchi uchun)."""
+    stmts = [("DELETE FROM payments WHERE student_id=? AND month=?", (sid, drop_month))] if drop_month else []
+    await db.batch(stmts + [(
         "UPDATE students SET archived=1, hidden=1, archived_by_name=?, archived_by_role=?, "
         "archived_at=? WHERE id=?",
-        (by_name, by_role, today_local().strftime("%Y-%m-%d"), sid))
+        (by_name, by_role, today_local().strftime("%Y-%m-%d"), sid))])
+
+
+async def student_month_paid(db, sid, month=None):
+    """O'quvchining shu oy uchun kiritilgan to'lovlari yig'indisi."""
+    row = await fetchone(db, "SELECT COALESCE(SUM(amount),0) t FROM payments WHERE student_id=? AND month=?",
+                         (sid, month or current_month()))
+    return row["t"]
 
 
 async def archived_students(db, scope=None):

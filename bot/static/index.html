@@ -639,7 +639,7 @@ function goStuForm(mode, prefillGroup, student) {
 }
 function goStuDetail(student) {
   S.stu.detailBack = S.stu.view === 'detail' ? S.stu.detailBack : S.stu.view;
-  S.stu.detail = student; S.stu.payOpen = false; S.stu.payAmount = ''; S.stu.payCustom = false; S.stu.moveOpen = false; S.stu.moveTo = '';
+  S.stu.detail = student; S.stu.delPaid = null; S.stu.payOpen = false; S.stu.payAmount = ''; S.stu.payCustom = false; S.stu.moveOpen = false; S.stu.moveTo = '';
   S.stu.payHistOpen = false; S.stu.payHistory = null; S.stu.toast = '';
   S.stu.parentOpen = false; S.stu.parentLink = null; S.stu.parentCopied = false;
   S.stu.examHistOpen = false; S.stu.examHistory = null;
@@ -1715,6 +1715,7 @@ function viewStuDetail() {
         <button class="abtn" data-act="stu-freeze-toggle" ${S.busy ? 'disabled' : ''}>${s.frozen ? "♨️ Qayta faollashtirish" : "❄️ Muzlatish"}</button>
         ${staff ? `<button class="abtn danger" data-act="stu-delete">🗑 O'chirish</button>` : ''}
       </div>
+      ${viewDelPaid(s)}
       ${staff && st.payOpen ? viewPayForm(s) : ''}
       ${st.moveOpen ? `<div class="inline-form"><select class="input" id="moveSel">
           <option value="">— guruh —</option>${otherGroups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
@@ -1912,19 +1913,33 @@ async function stuFreezeToggle() {
   S.busy = false; render();
 }
 
-async function deleteStudent() {
+async function deleteStudent(payments) {
   const s = S.stu.detail;
-  const msg = `${s.last} ${s.first} o'chirilsinmi? Bu amalni qaytarib bo'lmaydi.`;
-  const ok = tg && tg.showConfirm ? await new Promise(r => tg.showConfirm(msg, r)) : confirm(msg);
-  if (!ok) return;
+  if (!payments) {
+    const msg = `${s.last} ${s.first} o'chirilsinmi? Bu amalni qaytarib bo'lmaydi.`;
+    const ok = tg && tg.showConfirm ? await new Promise(r => tg.showConfirm(msg, r)) : confirm(msg);
+    if (!ok) return;
+  }
   S.busy = true; render();
   try {
-    await api(`/api/students/${s.id}`, {method:'DELETE'});
-    haptic('medium');
-    S.stu.view = S.stu.detailBack;
-    await refreshStuGroup();
+    const r = await api(`/api/students/${s.id}` + (payments ? `?payments=${payments}` : ''), {method:'DELETE'});
+    if (r.confirm_paid) S.stu.delPaid = {sid: s.id, paid: r.confirm_paid, month: r.month};
+    else {
+      haptic('medium');
+      S.stu.delPaid = null; S.stu.view = S.stu.detailBack;
+      await refreshStuGroup();
+    }
   } catch (e) { alert(e.message); }
   S.busy = false; render();
+}
+function viewDelPaid(s) {
+  const p = S.stu.delPaid;
+  if (!p || p.sid !== s.id) return '';
+  return `<div class="notice">⚠️ <b>Hali o'chirilmadi.</b> ${esc(s.last)} ${esc(s.first)} ${esc(p.month)} oyi uchun <b>${money(p.paid)} so'm</b> to'lagan.
+      Haqiqatan to'lab ketgan bo'lsa, to'lovi qolsin (tushum va oylikda hisoblanadi). Xato kiritilgan bo'lsa, birga o'chiring.</div>
+    <button class="abtn danger" style="width:100%;margin-top:8px" data-act="stu-delete-keep" ${S.busy ? 'disabled' : ''}>🗑 O'chirish, to'lovi qolsin</button>
+    <button class="abtn danger" style="width:100%;margin-top:8px" data-act="stu-delete-drop" ${S.busy ? 'disabled' : ''}>🗑 To'lovi bilan birga o'chirish</button>
+    <button class="abtn" style="width:100%;margin-top:8px" data-act="stu-delete-no">Bekor qilish</button>`;
 }
 
 async function saveGroup() {
@@ -2618,6 +2633,9 @@ document.addEventListener('click', e => {
   else if (act === 'stu-pay-send') sendPayment();
   else if (act === 'stu-move-send') sendMove();
   else if (act === 'stu-delete') deleteStudent();
+  else if (act === 'stu-delete-keep') deleteStudent('keep');
+  else if (act === 'stu-delete-drop') deleteStudent('drop');
+  else if (act === 'stu-delete-no') { S.stu.delPaid = null; render(); }
   else if (act === 'stu-freeze-toggle') stuFreezeToggle();
   else if (act === 'stu-gform') { S.stu.gform = {name:'', teacher:'', branch:''}; S.stu.toast = ''; S.stu.view = 'gform'; render(); }
   else if (act === 'stu-gform-back') { S.stu.view = 'groups'; render(); }

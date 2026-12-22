@@ -400,6 +400,8 @@ faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'
 (kim, qancha, qachon kiritilgan) va 🗑 bilan o'chirish mumkin. O'quvchilar ro'yxatida ko'rinmaydigan to'lovlar
 ⚠️ bilan belgilanadi: o'chirilgan (arxivdagi) yoki boshqa guruhga o'tgan o'quvchi, bir oyda bir nechta to'lov.
 O'quvchini o'chirish uning to'lovlarini o'chirmaydi (tarix saqlanadi), shuning uchun ular tushumda qoladi.
+Shu oy uchun to'lovi bor o'quvchi o'chirilayotganda (ilovada va chatda) ogohlantirish chiqadi va xodim tanlaydi:
+to'lovi qolsin yoki **shu oydagi** to'lovi ham birga o'chsin. O'tgan oylar to'lovlariga hech qachon tegilmaydi.
 
 ## To'lov cheki
 To'lov kiritilganda chek (PDF) **endi avtomatik yuborilmaydi** (vaqt yo'qotmaslik uchun) — faqat talab bo'yicha:
