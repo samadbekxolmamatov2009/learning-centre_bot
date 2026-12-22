@@ -395,6 +395,18 @@ faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'
 - AI chekning haqiqiyligini **tekshira olmaydi** - pul tushganini kassir o'zi tekshirishi kerak.
 - `ANTHROPIC_API_KEY` kerak. Xabar matni va chek rasmi Anthropic'ga yuboriladi, o'quvchilar ro'yxati yuborilmaydi.
 
+## AI yordamchi (chatda, faqat direktor)
+**"🧠 AI yordamchi"** tugmasi (yoki `/yordamchi`) bosilgach, savol oddiy gap bilan yoziladi: "qaysi guruhda qarzdor
+ko'p?", "kim ketma-ket 3 ta dars qoldirdi?", "bugun qancha pul tushdi?". Davomini ham so'rash mumkin: "o'tgan oychi?".
+- AI faqat savolni tushunib, hisobot va parametrlarni (oy, filial, guruh...) tanlaydi. **Raqamlarni bot bazadan
+  hisoblaydi** (`bot/hisobot.py`), ta'riflari Paneldagi bilan bir xil.
+- Javob tepasida qaysi hisobot, oy va filial/guruh olingani yoziladi: AI savolni noto'g'ri tushunsa, shundan ko'rinadi.
+- Hech narsani o'zgartira olmaydi, faqat o'qiydi.
+- Anthropic'ga savol matni (oldingi savol bilan) va filial nomlari yuboriladi, o'quvchilar ro'yxati va hisobotlar yuborilmaydi.
+- Yangi hisobot qo'shish: `hisobot.py` da funksiya yozib, `REPORTS` ga va `yordamchi.py` dagi `PROMPT` ga qo'shiladi.
+
+Keyingi AI rejalari: [REJALAR.md](REJALAR.md).
+
 ## Guruh tushumi nimadan yig'ilgan
 **Faqat direktorga** ko'rinadi. Panelda guruh kartasidagi **"💵 Tushum qaysi to'lovlardan?"** tugmasi tanlangan oydagi har bir to'lovni ko'rsatadi
 (kim, qancha, qachon kiritilgan) va 🗑 bilan o'chirish mumkin. O'quvchilar ro'yxatida ko'rinmaydigan to'lovlar

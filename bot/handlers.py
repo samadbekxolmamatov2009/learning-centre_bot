@@ -105,10 +105,14 @@ def main_menu(role: str):
         rows = [row]
         if role in ("admin", "director"):
             rows.append(["🧲 Lidlar", "🤖 AI kassir"])
+        if role == "director":
+            rows.append(["🧠 AI yordamchi"])
         return kb(rows)
     rows = _full_menu_rows(role)
     if role in ("admin", "director"):
         rows.append(["🧲 Lidlar", "🤖 AI kassir"])
+    if role == "director":
+        rows.append(["🧠 AI yordamchi"])
     return kb(rows)
 
 
