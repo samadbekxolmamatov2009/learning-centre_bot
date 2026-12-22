@@ -997,7 +997,12 @@ async def api_student_delete(request):
     s = await _student_access(db, uid, role, sid)
     if not s:
         return bad("Topilmadi yoki ruxsat yo'q", 404)
-    await D.archive_or_delete_student(db, sid, full_name, role)
+    mode = request.query.get("payments")
+    paid = await D.student_month_paid(db, sid)
+    if paid and mode not in ("keep", "drop"):  # avval xodimdan so'raladi
+        return web.json_response({"ok": False, "confirm_paid": paid, "month": D.current_month()})
+    await D.archive_or_delete_student(db, sid, full_name, role,
+                                      drop_month=D.current_month() if mode == "drop" else None)
     return web.json_response({"ok": True})
 
 
@@ -1063,9 +1068,9 @@ async def api_payments_get(request):
 async def api_group_payments(request):
     """Guruhning shu oydagi tushumi qaysi to'lovlardan yig'ilgani. Tushumga arxivlangan yoki boshqa
     guruhga o'tgan o'quvchilarning to'lovi ham kiradi, ular o'quvchilar ro'yxatida ko'rinmaydi -
-    shuning uchun har biriga izoh (note) qo'shiladi."""
-    uid, role, _ = await auth(request)
-    if role not in ("admin", "director"):
+    shuning uchun har biriga izoh (note) qo'shiladi. Faqat direktor uchun."""
+    _, role, _ = await auth(request)
+    if role != "director":
         return bad("Ruxsat yo'q", 403)
     db = request.app["db"]
     try:
@@ -1074,8 +1079,6 @@ async def api_group_payments(request):
         date.fromisoformat(month + "-01")
     except Exception:
         return bad("So'rov noto'g'ri")
-    if not await can_access(db, uid, role, gid):
-        return bad("Ruxsat yo'q", 403)
     rows = await db.fetchall(
         "SELECT p.id, p.student_id, p.amount, p.method, p.created_at, s.first_name, s.last_name, s.archived, "
         "s.hidden, s.group_id AS cur_gid, g.name AS cur_gname FROM payments p "

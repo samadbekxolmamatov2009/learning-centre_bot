@@ -348,13 +348,38 @@ async def _student_if_allowed(db, uid, sid):
     return s if s and await can_access_group(db, uid, s["group_id"]) else None
 
 
+PAID_WARNING = ("⚠️ {name} {month} oyi uchun {paid} to'lagan.\n\n"
+                "• Haqiqatan to'lab ketgan bo'lsa, to'lovi qolsin (tushum va oylikda hisoblanadi).\n"
+                "• Xato kiritilgan bo'lsa, to'lovi bilan birga o'chiring.")
+
+
 @router.callback_query(F.data.startswith("xs:"))
 async def xs_ask(c: CallbackQuery, db):
     s = await _student_if_allowed(db, c.from_user.id, int(c.data[3:]))
     if not s:
         return await c.answer("Ruxsat yo'q yoki topilmadi", show_alert=True)
-    await c.message.answer(f"{s['last_name']} {s['first_name']} o'chirilsinmi?",
-                           reply_markup=confirm_kb(f"xsy:{s['id']}"))
+    name, paid = f"{s['last_name']} {s['first_name']}", await D.student_month_paid(db, s["id"])
+    if paid and await D.get_role(db, c.from_user.id) in ("admin", "director"):
+        mk = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🗑 O'chirish, to'lovi qolsin", callback_data=f"xsy:{s['id']}")],
+            [InlineKeyboardButton(text="🗑 To'lovi bilan birga o'chirish", callback_data=f"xsp:{s['id']}")],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="x:no")]])
+        await c.message.answer(PAID_WARNING.format(name=name, paid=money(paid), month=D.current_month()),
+                               reply_markup=mk)
+    else:
+        await c.message.answer(f"{name} o'chirilsinmi?", reply_markup=confirm_kb(f"xsy:{s['id']}"))
+    await c.answer()
+
+
+@router.callback_query(F.data.startswith("xsp:"), STAFF)
+async def xs_do_with_payments(c: CallbackQuery, db):
+    s = await _student_if_allowed(db, c.from_user.id, int(c.data[4:]))
+    if not s or s["archived"]:
+        return await c.answer("Ruxsat yo'q yoki allaqachon o'chirilgan", show_alert=True)
+    paid = await D.student_month_paid(db, s["id"])
+    await D.archive_or_delete_student(db, s["id"], drop_month=D.current_month())
+    await c.message.edit_text(f"🗑 {s['last_name']} {s['first_name']} o'chirildi. "
+                              f"{D.current_month()} oyi uchun {money(paid)} to'lovi ham o'chirildi.")
     await c.answer()
 
 
