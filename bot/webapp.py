@@ -1060,6 +1060,49 @@ async def api_payments_get(request):
                                             "created_at": D.show_time(r["created_at"])} for r in rows]})
 
 
+async def api_group_payments(request):
+    """Guruhning shu oydagi tushumi qaysi to'lovlardan yig'ilgani. Tushumga arxivlangan yoki boshqa
+    guruhga o'tgan o'quvchilarning to'lovi ham kiradi, ular o'quvchilar ro'yxatida ko'rinmaydi -
+    shuning uchun har biriga izoh (note) qo'shiladi."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        gid = int(request.match_info["gid"])
+        month = request.query.get("month") or D.current_month()
+        date.fromisoformat(month + "-01")
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    if not await can_access(db, uid, role, gid):
+        return bad("Ruxsat yo'q", 403)
+    rows = await db.fetchall(
+        "SELECT p.id, p.student_id, p.amount, p.method, p.created_at, s.first_name, s.last_name, s.archived, "
+        "s.hidden, s.group_id AS cur_gid, g.name AS cur_gname FROM payments p "
+        "LEFT JOIN students s ON s.id=p.student_id LEFT JOIN groups g ON g.id=s.group_id "
+        "WHERE p.group_id=? AND p.month=? ORDER BY p.id", (gid, month))
+    counts = {}
+    for r in rows:
+        counts[r["student_id"]] = counts.get(r["student_id"], 0) + 1
+    out = []
+    for r in rows:
+        notes = []
+        if r["last_name"] is None:
+            notes.append("o'quvchi bazada yo'q")
+        elif r["archived"]:
+            notes.append("o'chirilgan o'quvchi (arxivda)")
+        elif r["hidden"]:
+            notes.append("yashirilgan o'quvchi")
+        elif r["cur_gid"] != gid:
+            notes.append(f"hozir boshqa guruhda: {r['cur_gname'] or '-'}")
+        if counts[r["student_id"]] > 1:
+            notes.append(f"shu oyda {counts[r['student_id']]} ta to'lovi bor")
+        out.append({"id": r["id"], "amount": r["amount"], "method": D.PAY_METHODS.get(r["method"], ""),
+                    "name": f"{r['last_name']} {r['first_name']}" if r["last_name"] is not None else "Noma'lum",
+                    "created_at": D.show_time(r["created_at"]), "note": ", ".join(notes)})
+    return web.json_response({"month": month, "payments": out})
+
+
 async def api_payment_delete(request):
     uid, role, _ = await auth(request)
     db = request.app["db"]
@@ -2619,6 +2662,7 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_get("/api/students-orphaned", api_orphan_students_get)
     app.router.add_delete("/api/students-orphaned", api_orphan_students_delete)
     app.router.add_post("/api/registry", api_registry_post)
+    app.router.add_get("/api/groups/{gid}/payments", api_group_payments)
     app.router.add_patch("/api/groups/{gid}", api_group_patch)
     app.router.add_delete("/api/groups/{gid}", api_group_delete)
     app.router.add_get("/api/export", api_export)
