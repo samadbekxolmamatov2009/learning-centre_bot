@@ -49,19 +49,19 @@ def attendance_pdf(group_name, teacher_name, day, rows, branch_name=None) -> byt
 
 def staff_checkin_pdf(branch_name, day, rows) -> bytes:
     """Kun oxiridagi Face ID davomat hisoboti (bitta filial uchun). rows: har biri
-    {"teacher": ..., "group": ..., "lesson_time": ..., "time": ..., "color": "green"|"yellow"|"red",
+    {"teacher": ..., "group": ..., "lesson_time": ..., "time": ..., "color": "green"|"yellow"|"red"|"gray",
     "label": ...} shaklidagi lug'at - fon rangi Face ID qachon o'tilganiga qarab belgilanadi."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4)
     st = getSampleStyleSheet()["Normal"]
     st.fontName = FONT
     BG = {"green": colors.HexColor("#c8f7c5"), "yellow": colors.HexColor("#fff3b0"),
-          "red": colors.HexColor("#f8b4b4")}
+          "red": colors.HexColor("#f8b4b4"), "gray": colors.HexColor("#e6e6e6")}
     data = [["#", "O'qituvchi", "Guruh", "Dars vaqti", "Face ID vaqti", "Holat"]]
     for i, r in enumerate(rows, 1):
         data.append([str(i), r["teacher"], r["group"], r.get("lesson_time") or "-",
                     r.get("time") or "-", r["label"]])
-    tbl = Table(data, colWidths=[22, 120, 110, 60, 65, 100])
+    tbl = Table(data, colWidths=[22, 110, 95, 62, 78, 125])
     style = [("FONTNAME", (0, 0), (-1, -1), FONT),
              ("FONTSIZE", (0, 0), (-1, -1), 9),
              ("GRID", (0, 0), (-1, -1), .5, colors.grey),
@@ -71,8 +71,12 @@ def staff_checkin_pdf(branch_name, day, rows) -> bytes:
         if bg:
             style.append(("BACKGROUND", (0, i), (-1, i), bg))
     tbl.setStyle(TableStyle(style))
-    legend = Paragraph("🟩 O'z vaqtida &nbsp;&nbsp; 🟨 Dars boshlanganidan keyin (10 daqiqagacha) "
-                       "&nbsp;&nbsp; 🟥 Kech qoldi yoki kelmadi", st)
+    # Rang namunalari jadval katagi bilan chiziladi: PDF shriftida emoji (🟩 kabi) yo'q.
+    legend = Table([["", "O'z vaqtida", "", "10 daqiqagacha", "", "Kech / kelmadi", "", "Dars vaqti kelmagan"]],
+                   colWidths=[12, 85, 12, 100, 12, 95, 12, 130])
+    legend.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), FONT), ("FONTSIZE", (0, 0), (-1, -1), 8)] +
+                               [("BACKGROUND", (i * 2, 0), (i * 2, 0), BG[c])
+                                for i, c in enumerate(("green", "yellow", "red", "gray"))]))
     doc.build([
         Paragraph(f"Face ID davomati · {branch_name}", st), Paragraph(f"Sana: {day}", st),
         Spacer(1, 10), tbl, Spacer(1, 12), legend])
@@ -80,7 +84,7 @@ def staff_checkin_pdf(branch_name, day, rows) -> bytes:
 
 
 def receipt_pdf(center_name, student_name, grade, group_name, amount, month, paid_at,
-                 entered_by, receipt_no) -> bytes:
+                 entered_by, receipt_no, method="") -> bytes:
     """To'lov cheki (kvitansiya)."""
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, topMargin=30 * mm, bottomMargin=30 * mm)
@@ -99,6 +103,8 @@ def receipt_pdf(center_name, student_name, grade, group_name, amount, month, pai
         ["O'quvchi", student_name], ["Sinf", f"{grade}-sinf"], ["Guruh", group_name],
         ["To'lov oyi", month], ["Sana", paid_at], ["Qabul qildi", entered_by],
     ]
+    if method:
+        rows.insert(4, ["To'lov usuli", method])
     tbl = Table([[r[0], r[1]] for r in rows], colWidths=[120, 300])
     tbl.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), FONT),

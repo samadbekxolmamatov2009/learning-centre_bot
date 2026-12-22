@@ -120,6 +120,9 @@ CREATE TABLE IF NOT EXISTS teacher_branch_registry(
     PRIMARY KEY(teacher_id, branch_id));
 """
 
+PAY_METHODS = {"cash": "Naqd", "card": "Karta", "click": "Click", "payme": "Payme",
+               "uzum": "Uzum", "transfer": "O'tkazma"}
+
 LEAD_STATUS_LABELS = {"new": "🆕 Yangi", "contacted": "📞 Bog'lanildi", "trial": "🎓 Sinov darsida",
                       "won": "🎉 O'quvchi bo'ldi", "lost": "❌ Voz kechdi"}
 LEAD_OPEN_STATUSES = ("new", "contacted", "trial")
@@ -237,6 +240,14 @@ class Database:
                  "SELECT tg_id,pay_type,pay_value,registry_rate,low_pay_percent FROM teachers", ()),
                 ("DROP TABLE teachers", ()),
                 ("ALTER TABLE teachers_new RENAME TO teachers", ())])
+        # method - to'lov usuli (PAY_METHODS kaliti yoki ''), ref - AI kassir yozuvining takrorlanmas
+        # belgisi: bir xil tasdiq ikki marta kelsa ham to'lov bir marta yoziladi (oddiy to'lovda NULL).
+        pcols = [r["name"] for r in await self.fetchall("PRAGMA table_info(payments)")]
+        if "method" not in pcols:
+            await self.execute("ALTER TABLE payments ADD COLUMN method TEXT NOT NULL DEFAULT ''")
+        if "ref" not in pcols:
+            await self.execute("ALTER TABLE payments ADD COLUMN ref TEXT")
+        await self.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_ref ON payments(ref)")
         escols = [r["name"] for r in await self.fetchall("PRAGMA table_info(exam_scores)")]
         if "grade" not in escols:
             await self.execute("ALTER TABLE exam_scores ADD COLUMN grade TEXT NOT NULL DEFAULT ''")
@@ -532,6 +543,18 @@ def checkin_arrival_status(lesson_days, lesson_time, day, now, late_after_min=10
     start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
     late_min = (now - start).total_seconds() / 60
     return "late" if late_min > late_after_min else "present"
+
+
+async def save_teacher_checkin(db, teacher_id, group_id, day, distance_m, photo, status):
+    """Face ID'dan o'tishni yozadi. Avval avtomatik 'absent' deb belgilangan bo'lsa, holat bilan
+    birga vaqt ham yangilanadi. Bugun allaqachon o'tgan bo'lsa, birinchi kelgan vaqti saqlanib
+    qoladi (keyin yana bosish kelgan vaqtni o'zgartirmaydi)."""
+    await db.execute(
+        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo, status) VALUES(?,?,?,?,?,?) "
+        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, "
+        "photo=excluded.photo, status=excluded.status, created_at=CURRENT_TIMESTAMP "
+        "WHERE teacher_checkins.status='absent'",
+        (teacher_id, group_id, day.isoformat(), distance_m, photo, status))
 
 
 GRADE_SUGGESTED_PAY = {
