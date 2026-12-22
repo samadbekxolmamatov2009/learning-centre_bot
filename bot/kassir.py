@@ -98,7 +98,7 @@ def norm(text) -> str:
     return " ".join(re.findall(r"[^\W_]+", t))
 
 
-def _name_score(query: list[str], name: list[str]) -> float:
+def name_score(query: list[str], name: list[str]) -> float:
     """Har bir so'z ismning boshqa-boshqa so'ziga mos kelishi kerak. 1.0 = to'liq mos, 0 = mos emas."""
     left, total = list(name), 0.0
     for q in query:
@@ -121,7 +121,7 @@ def find_students(students: list, name: str, group: str = "") -> tuple[list, boo
     q = norm(name).split()
     if not q:
         return [], False
-    scored = [(s, _name_score(q, norm(f"{s['last_name']} {s['first_name']}").split())) for s in students]
+    scored = [(s, name_score(q, norm(f"{s['last_name']} {s['first_name']}").split())) for s in students]
     found = [(s, sc) for s, sc in scored if sc > 0]
     g = norm(group)
     if g:
@@ -282,7 +282,7 @@ async def _process(m: Message, db, state: FSMContext, text: str, image: dict | N
     await wait.edit_text(text_, reply_markup=mk)
 
 
-@router.message(Kassir.active, STAFF, F.text, ~F.text.startswith("/"))
+@router.message(Kassir.active, STAFF, F.text, ~F.text.startswith("/"), F.text != "🧠 AI yordamchi")
 async def kz_text(m: Message, db, state: FSMContext):
     if len(m.text) > 3000:
         return await m.answer("Xabar juda uzun, bo'lib yuboring.")

@@ -10,6 +10,7 @@ from .browse import router as browse_router
 from .extras import router as extras_router, scheduler
 from .handlers import router
 from .kassir import router as kassir_router
+from .yordamchi import router as yordamchi_router
 from .leads import router as leads_router
 from .webapp import start_server
 
@@ -41,6 +42,7 @@ async def main():
     dp.include_router(browse_router)
     dp.include_router(leads_router)
     dp.include_router(kassir_router)
+    dp.include_router(yordamchi_router)
 
     @dp.errors()
     async def on_error(event):
