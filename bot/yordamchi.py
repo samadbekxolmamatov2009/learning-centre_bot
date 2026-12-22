@@ -29,6 +29,7 @@ EXAMPLES = ("• Bu oy ahvol qanday?\n"
             "• Telefon raqami yozilmagan o'quvchilar kimlar?\n"
             "• Bu oy kimlar ketib qoldi?\n"
             "• Ertaga qanday darslar bor?\n"
+            "• Bitta guruhda ikki marta yozilgan o'quvchilar bormi?\n"
             "• Bazada nimalarni tekshirishim kerak?\n"
             "• Aziza Valiyeva haqida ma'lumot\n"
             "• Nimalarni so'rasam bo'ladi?")
@@ -83,8 +84,11 @@ guruh/o'qituvchining haftalik jadvali (group/teacher, kunsiz).
 - advances: o'qituvchilarga berilgan avanslar.
 - certificates: o'quvchilarning sertifikatlari.
 - staff: xodimlar: o'qituvchilar, yordamchilar, adminlar soni va ro'yxati.
-- problems: bazadagi kamchilik va xatolar: takror o'quvchi, ikki marta kiritilgan to'lov, telefon/jadval/filial yo'qligi. \
-"Nimalarni tekshirishim kerak", "bazada xato bormi".
+- duplicates: bitta guruhda ismi bir xil yoki juda o'xshash, ya'ni ikki marta kiritilgan bo'lishi mumkin bo'lgan o'quvchilar.
+- problems: bazadagi kamchilik va xatolar. Umumiy so'ralsa ("nimalarni tekshirishim kerak", "bazada xato bormi") check="". \
+Bitta narsa so'ralsa, faqat o'sha check: double_payment = bir oyda bir nechta to'lov, archived_payment = o'chirilgan \
+o'quvchining to'lovi, no_teacher = o'qituvchisiz guruh, no_branch = filialsiz guruh, no_schedule = jadvalsiz guruh, \
+empty_group = o'quvchisiz guruh, no_location = joylashuvsiz filial, no_face = Face ID rasmi yo'q o'qituvchi.
 - help: yordamchi nimalarni bilishi, qanday savol berish mumkinligi.
 - student: ismi aytilgan bitta o'quvchi haqida har qanday savol. student ga ismini yoz.
 - action: direktor biror narsani o'zgartirish, o'chirish, kiritish yoki xabar yuborishni so'rayapti.
@@ -121,6 +125,7 @@ _PROPS = {
     "min": {"type": "integer"}, "order": {"type": "string", "enum": ["desc", "asc"]}, "limit": {"type": "integer"},
     "day_from": _STR, "day_to": _STR,
     "filter": {"type": "string", "enum": list(H.STUDENT_FILTERS)}, "grade": _STR,
+    "check": {"type": "string", "enum": ["", *H.CHECKS]},
     "amount_min": {"type": "integer"}, "amount_max": {"type": "integer"},
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reports"], "properties": {
