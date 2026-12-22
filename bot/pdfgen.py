@@ -1,3 +1,4 @@
+import html
 import io
 import os
 
@@ -19,6 +20,12 @@ for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         break
 
 
+def _cell(text, size=9):
+    """Uzun matn keyingi ustunga chiqib ketmasligi uchun katak ichida qatorga bo'linadi."""
+    return Paragraph(html.escape(str(text or "")), ParagraphStyle("cell", fontName=FONT, fontSize=size,
+                                                                leading=size + 2.5, splitLongWords=1))
+
+
 def attendance_pdf(group_name, teacher_name, day, rows, branch_name=None) -> bytes:
     """rows: [(full_name, grade, phone, status)]  status: present|absent|late|excused"""
     buf = io.BytesIO()
@@ -29,7 +36,9 @@ def attendance_pdf(group_name, teacher_name, day, rows, branch_name=None) -> byt
     absent = sum(1 for r in rows if r[3] in ("absent", "excused"))
     data = [["#", "O'quvchi", "Sinf", "Telefon", "Davomat"]]
     for i, (name, grade, phone, present) in enumerate(rows, 1):
-        data.append([str(i), name, grade, phone, LABELS.get(present, "Keldi")])
+        data.append([str(i), _cell(name, 10) if present not in ("absent", "excused") else
+                     Paragraph(html.escape(name), ParagraphStyle("miss", fontName=FONT, fontSize=10, leading=12.5,
+                                                                 textColor=colors.red)), grade, phone, LABELS.get(present, "Keldi")])
     tbl = Table(data, colWidths=[28, 190, 45, 100, 70])
     style = [("FONTNAME", (0, 0), (-1, -1), FONT),
              ("GRID", (0, 0), (-1, -1), .5, colors.grey),
@@ -59,11 +68,11 @@ def staff_checkin_pdf(branch_name, day, rows) -> bytes:
           "red": colors.HexColor("#f8b4b4"), "gray": colors.HexColor("#e6e6e6")}
     data = [["#", "O'qituvchi", "Guruh", "Dars vaqti", "Face ID vaqti", "Holat"]]
     for i, r in enumerate(rows, 1):
-        data.append([str(i), r["teacher"], r["group"], r.get("lesson_time") or "-",
+        data.append([str(i), _cell(r["teacher"]), _cell(r["group"]), r.get("lesson_time") or "-",
                     r.get("time") or "-", r["label"]])
-    tbl = Table(data, colWidths=[22, 110, 95, 62, 78, 125])
+    tbl = Table(data, colWidths=[22, 110, 140, 58, 74, 118])
     style = [("FONTNAME", (0, 0), (-1, -1), FONT),
-             ("FONTSIZE", (0, 0), (-1, -1), 9),
+             ("FONTSIZE", (0, 0), (-1, -1), 9), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
              ("GRID", (0, 0), (-1, -1), .5, colors.grey),
              ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey)]
     for i, r in enumerate(rows, 1):
@@ -72,8 +81,8 @@ def staff_checkin_pdf(branch_name, day, rows) -> bytes:
             style.append(("BACKGROUND", (0, i), (-1, i), bg))
     tbl.setStyle(TableStyle(style))
     # Rang namunalari jadval katagi bilan chiziladi: PDF shriftida emoji (🟩 kabi) yo'q.
-    legend = Table([["", "O'z vaqtida", "", "10 daqiqagacha", "", "Kech / kelmadi", "", "Dars vaqti kelmagan"]],
-                   colWidths=[12, 85, 12, 100, 12, 95, 12, 130])
+    legend = Table([["", "O'z vaqtida", "", "10 daqiqagacha", "", "Kech / kelmadi", "", "Dars kelmagan / jadval yo'q"]],
+                   colWidths=[12, 85, 12, 95, 12, 95, 12, 150])
     legend.setStyle(TableStyle([("FONTNAME", (0, 0), (-1, -1), FONT), ("FONTSIZE", (0, 0), (-1, -1), 8)] +
                                [("BACKGROUND", (i * 2, 0), (i * 2, 0), BG[c])
                                 for i, c in enumerate(("green", "yellow", "red", "gray"))]))
