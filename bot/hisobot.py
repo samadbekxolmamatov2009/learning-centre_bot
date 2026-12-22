@@ -9,7 +9,7 @@ from . import attendance as A, db as D
 from .handlers import money
 from .kassir import find_students, name_score, norm
 
-MAX_ROWS = 60
+MAX_ROWS = 300
 DEFAULT_ROWS = 15
 STREAK_DAYS = 90  # ketma-ket qoldirilgan darslar shuncha kun ichidan qidiriladi
 
@@ -51,6 +51,7 @@ class Query:
         self.min = max(self._int(raw.get("min")), 0)
         n = self._int(raw.get("limit"))
         self.limit = min(n, MAX_ROWS) if n > 0 else MAX_ROWS if n < 0 else DEFAULT_ROWS
+        self.limit_given = n != 0
         self.has_day = bool(raw.get("day_from"))
         self.day_from = self._day(raw.get("day_from")) or D.today_local()
         self.day_to = self._day(raw.get("day_to")) or self.day_from
@@ -68,15 +69,14 @@ class Query:
         except (TypeError, ValueError):
             return 0
 
-    @staticmethod
-    def _day(v):
+    def _day(self, v):
         if not v:
             return None
         try:
             d = date.fromisoformat(str(v))
         except ValueError:
             raise ReportError("Sanani tushunmadim, masalan \"20-dekabr\" deb yozing")
-        if d > D.today_local():
+        if d > D.today_local() and self.raw.get("report") not in ("schedule", "leads_list"):
             raise ReportError(f"{d.isoformat()} hali kelmagan")
         return d
 
@@ -142,7 +142,8 @@ class Query:
 
     def cut(self, lines):
         rest = len(lines) - self.limit
-        return lines if rest <= 0 else lines[:self.limit] + [f"… va yana {rest} ta (hammasi kerak bo'lsa: \"hammasini ko'rsat\")"]
+        return lines if rest <= 0 else lines[:self.limit] + [
+            f"… va yana {rest} ta" + (" (hammasi kerak bo'lsa: \"hammasini ko'rsat\")" if self.limit < MAX_ROWS else "")]
 
 
 def _pct(a, b):
@@ -181,6 +182,22 @@ async def _debts(db, q, month, students):
         if n:
             out[s["id"]] = n
     return out
+
+
+async def _debt_sum(db, people, debts, month):
+    """-> (taxminiy jami qarz, summasi noma'lum o'quvchilar soni). Bazada oylik narx saqlanmaydi, shuning
+    uchun o'quvchining o'zi oxirgi oyda to'lagani, u bo'lmasa guruhidagi o'rtacha oylik to'lov olinadi."""
+    last, avg = {}, {}
+    for r in await db.fetchall("SELECT student_id, group_id, month, SUM(amount) AS t FROM payments WHERE month<=? "
+                               "GROUP BY student_id, group_id, month ORDER BY month", (month,)):
+        last[r["student_id"]] = r["t"]
+        avg.setdefault(r["group_id"], []).append(r["t"])
+    total = unknown = 0
+    for s in people:
+        price = last.get(s["id"]) or (sum(avg[s["group_id"]]) / len(avg[s["group_id"]]) if s["group_id"] in avg else 0)
+        total += price * debts[s["id"]]
+        unknown += not price
+    return total, unknown
 
 
 async def _income(db, q, month):
@@ -280,7 +297,12 @@ async def debtors(db, q):
     students = await _active_students(db, q)
     debts = {k: v for k, v in (await _debts(db, q, q.month, students)).items() if v >= max(q.min, 1)}
     people = [s for s in students if s["id"] in debts]
-    out = [f"Jami: {len(people)} ta" + (f" ({q.min} oy va undan ko'p)" if q.min > 1 else ""), ""]
+    out = [f"Jami: {len(people)} ta" + (f" ({q.min} oy va undan ko'p)" if q.min > 1 else "")]
+    total_debt, unknown = await _debt_sum(db, people, debts, q.month)
+    if total_debt:
+        out.append(f"Taxminiy qarz: ≈ {money(round(total_debt, -4))}" + (f" ({unknown} tasi hisoblanmadi)" if unknown else ""))
+        out.append("ℹ️ o'quvchining oxirgi to'lovi yoki guruhidagi o'rtacha to'lov bo'yicha")
+    out.append("")
     if q.by in ("group", "branch", "teacher"):
         n, total = {}, {}
         for s in students:
@@ -377,6 +399,43 @@ async def salary(db, q):
         lines.append(f"{i}. {t['full_name']}: {money(s)}" +
                      (f"\n     avans {money(a)}, qo'lga {money(s - a)}" if a and not q.branch else ""))
     return "O'qituvchilar oyligi", q.month, [f"Jami: {money(sum(s for _, s in rows))}", ""] + q.cut(lines)
+
+
+# Shart: (sarlavha, tekshiruv). s["parents"] - botga ulangan ota-onalar soni.
+STUDENT_FILTERS = {
+    "no_phone": ("Telefon raqami yozilmagan o'quvchilar", lambda s: len(re.sub(r"\D", "", s["phone"] or "")) < 7),
+    "no_parent": ("Ota-onasi botga ulanmagan o'quvchilar", lambda s: not s["parents"]),
+    "parent": ("Ota-onasi botga ulangan o'quvchilar", lambda s: s["parents"]),
+    "frozen": ("Muzlatilgan o'quvchilar", lambda s: s["frozen"]),
+    "registry": ("Reyestr o'quvchilari", lambda s: s["is_registry"]),
+    "": ("O'quvchilar ro'yxati", lambda s: True),
+}
+
+
+async def students(db, q):
+    flt = q.raw.get("filter") if q.raw.get("filter") in STUDENT_FILTERS else ""
+    title, ok = STUDENT_FILTERS[flt]
+    grade = re.sub(r"\D", "", str(q.raw.get("grade") or ""))
+    people = await _active_students(db, q)
+    if grade:
+        people = [s for s in people if re.sub(r"\D", "", str(s["grade"])) == grade]
+        q.labels.append(f"🏫 {grade}-sinf")
+    linked = {r["student_id"]: r["n"] for r in await db.fetchall(
+        "SELECT student_id, COUNT(*) AS n FROM parent_links GROUP BY student_id")}
+    found = [s for s in people if ok({**s, "parents": linked.get(s["id"], 0)})]
+    out = [f"Jami: {len(found)} ta" + (f" ({len(people)} o'quvchidan)" if flt else ""), ""]
+    if q.by in ("group", "branch", "teacher"):
+        n = {}
+        for s in found:
+            n[q.bucket(s["group_id"])] = n.get(q.bucket(s["group_id"]), 0) + 1
+        rows = sorted(n.items(), key=lambda x: (x[1] if q.asc else -x[1], x[0]))
+        lines = [f"{i}. {k}: {v} ta" for i, (k, v) in enumerate(rows, 1)]
+    else:
+        if not q.limit_given:  # ro'yxat so'ralgan, qisqartirilmaydi
+            q.limit = MAX_ROWS
+        lines = [f"{i}. {_full(s)} ({s['grade']}-sinf, {s['gname']})" +
+                 (f" · {s['phone']}" if s["phone"] and flt != "no_phone" else "") for i, s in enumerate(found, 1)]
+    return title, "hozirgi holat", out + q.cut(lines)
 
 
 async def groups(db, q):
@@ -476,6 +535,255 @@ async def leads(db, q):
     return "Lidlar", q.month, out
 
 
+_WD = {"1": "Du", "2": "Se", "3": "Ch", "4": "Pa", "5": "Ju", "6": "Sh", "7": "Ya"}
+
+
+def _schedule(g):
+    return D.format_lesson_schedule(g["lesson_days"], g["lesson_time"], _WD) or "jadval kiritilmagan"
+
+
+async def schedule(db, q):
+    live = [g for g in q.groups if not g["archived"] and q.has(g["id"])]
+    if not q.has_day and (q.group_filter or q.teacher):  # "9:30 guruh qaysi kunlari?"
+        return "Dars jadvali", "haftalik", q.cut([f"• {g['name']}: {_schedule(g)} · {g['teacher']}" for g in live])
+    lines, days = [], (q.day_to - q.day_from).days + 1
+    for n in range(min(days, 7)):
+        d = q.day_from + timedelta(days=n)
+        wd = str(d.isoweekday())
+        rows = [(D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], wd) or "--:--", g) for g in live
+                if wd in (g["lesson_days"] or "").split(",")]
+        if days > 1:
+            lines.append(f"{_WD[wd]}, {A.fmt_day(d.isoformat())}:")
+        lines += [f"• {t} {g['name']} · {g['teacher']} · {g['branch']}"
+                  for t, g in sorted(rows, key=lambda x: (x[0].zfill(5), x[1]["name"]))] or ["dars yo'q"]
+    none = [g["name"] for g in live if not g["lesson_days"]]
+    if none:
+        lines += ["", f"ℹ️ Jadvali kiritilmagan guruhlar: {', '.join(none)}"]
+    return "Darslar", _days_label(q), lines
+
+
+async def no_attendance(db, q):
+    now, today = D.now_local(), D.today_local()
+    taken = {(r["group_id"], r["day"]) for r in await db.fetchall(
+        "SELECT DISTINCT group_id, day FROM attendance WHERE day>=? AND day<=?",
+        (q.day_from.isoformat(), q.day_to.isoformat()))}
+    busy = {s["group_id"] for s in await _active_students(db, q)}
+    live = [g for g in q.groups if g["id"] in busy]
+    lines, d = [], q.day_to
+    while d >= q.day_from and (q.day_to - d).days < 31:
+        for g in live:
+            if str(d.isoweekday()) not in (g["lesson_days"] or "").split(",") or (g["id"], d.isoformat()) in taken:
+                continue
+            t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], str(d.isoweekday())) or ""
+            if d == today and t and t.zfill(5) > now.strftime("%H:%M"):
+                continue  # dars hali boshlanmagan
+            lines.append(f"• {A.fmt_day(d.isoformat())} {t} {g['name']} · {g['teacher']}")
+        d -= timedelta(days=1)
+    none = [g["name"] for g in live if not g["lesson_days"]]
+    out = [f"Jami: {len(lines)} ta dars", ""] + q.cut(lines) if lines else ["Hamma boshlangan darslarda davomat olingan 👍"]
+    if none:
+        out += ["", f"ℹ️ Jadvali yo'q, tekshirib bo'lmaydi: {', '.join(none)}"]
+    return "Davomat olinmagan darslar", _days_label(q), out
+
+
+async def group_card(db, q):
+    if not q.group_filter:
+        raise ReportError("Qaysi guruh? Nomini ham yozing")
+    inc, att, people = await asyncio.gather(_income(db, q, q.month), _att(db, q, q.month), _active_students(db, q))
+    debts, out = await _debts(db, q, q.month, people), []
+    for gid in sorted(q.gids, key=lambda i: q.by_id[i]["name"])[:8]:
+        g, mine = q.by_id[gid], [s for s in people if s["group_id"] == gid]
+        p, n = att.get(gid, (0, 0))
+        owe = [_full(s) for s in mine if s["id"] in debts]
+        out += [f"📚 {g['name']}", f"👨‍🏫 {g['teacher']} · 🏢 {g['branch']}", f"🗓 {_schedule(g)}",
+                f"👥 {len(mine)} o'quvchi · 📋 davomat {_p(_pct(p, n))}", f"💵 Tushum: {money(inc.get(gid, 0))}",
+                f"❌ Qarzdor: {len(owe)} ta" + (f" ({', '.join(owe[:10])}{'…' if len(owe) > 10 else ''})" if owe else ""), ""]
+    return "Guruh haqida", q.month, out[:-1]
+
+
+async def teacher_card(db, q):
+    if not q.teacher:
+        raise ReportError("Qaysi o'qituvchi? Ismini ham yozing")
+    tid = q.teacher["id"]
+    inc, att, people, sal, adv = await asyncio.gather(
+        _income(db, q, q.month), _att(db, q, q.month), _active_students(db, q),
+        D.teacher_salary(db, tid, q.month), D.teacher_advance_total(db, tid, q.month))
+    debts = await _debts(db, q, q.month, people)
+    p, n = sum(v[0] for v in att.values()), sum(v[1] for v in att.values())
+    out = [f"👥 {len(people)} o'quvchi · ❌ {len(debts)} qarzdor · 📋 davomat {_p(_pct(p, n))}",
+           f"💵 Guruhlari tushumi: {money(sum(inc.values()))}",
+           f"💰 Oyligi: {money(sal[3])}" + (f", avans {money(adv)}, qo'lga {money(sal[3] - adv)}" if adv else ""),
+           "", "Guruhlari:"]
+    out += [f"• {g['name']}: {sum(1 for s in people if s['group_id'] == g['id'])} o'quvchi · {_schedule(g)}"
+            for g in q.groups if g["id"] in q.gids and not g["archived"]] or ["guruhi yo'q"]
+    return "O'qituvchi haqida", q.month, out
+
+
+async def trend(db, q):
+    months = [q.month]
+    while len(months) < 6:
+        months.append(D.prev_month(months[-1]))
+    lo = months[-1]
+    pays = [r for r in await db.fetchall("SELECT group_id, month, student_id, SUM(amount) AS t FROM payments "
+                                         "WHERE month>=? AND month<=? GROUP BY group_id, month, student_id",
+                                         (lo, q.month)) if q.has(r["group_id"])]
+    att = [r for r in await db.fetchall("SELECT group_id, substr(day,1,7) AS mo, SUM(present) AS p, COUNT(*) AS n "
+                                        "FROM attendance WHERE day>=? GROUP BY group_id, mo", (lo + "-01",))
+           if q.has(r["group_id"])]
+    moves = [r for r in await db.fetchall("SELECT group_id, joined_at, archived, archived_at FROM students "
+                                          "WHERE hidden=0 OR archived=1") if q.has(r["group_id"])]
+    out = []
+    for mo in months:
+        mine = [r for r in pays if r["month"] == mo]
+        a = [r for r in att if r["mo"] == mo]
+        new = sum(1 for r in moves if (r["joined_at"] or "").startswith(mo))
+        gone = sum(1 for r in moves if r["archived"] and (r["archived_at"] or "").startswith(mo))
+        out += [f"📅 {mo}: {money(sum(r['t'] for r in mine))}",
+                f"     to'lagan {len({r['student_id'] for r in mine})} · keldi +{new} · ketdi -{gone} · "
+                f"davomat {_p(_pct(sum(r['p'] for r in a), sum(r['n'] for r in a)))}"]
+    return "Oxirgi 6 oy", f"{lo} – {q.month}", out
+
+
+async def compare(db, q):
+    q.by = q.by if q.by in ("group", "branch", "teacher") else "branch"
+    inc, att, people = await asyncio.gather(_income(db, q, q.month), _att(db, q, q.month), _active_students(db, q))
+    debts, data = await _debts(db, q, q.month, people), {}
+
+    def slot(gid):
+        return data.setdefault(q.bucket(gid), {"n": 0, "debt": 0, "inc": 0, "p": 0, "a": 0})
+    for s in people:
+        slot(s["group_id"])["n"] += 1
+        slot(s["group_id"])["debt"] += s["id"] in debts
+    for gid, t in inc.items():
+        slot(gid)["inc"] += t
+    for gid, (p, n) in att.items():
+        slot(gid)["p"] += p
+        slot(gid)["a"] += n
+    rows = sorted(data.items(), key=lambda x: (x[1]["inc"] if q.asc else -x[1]["inc"], x[0]))
+    return "Solishtirish (tushum bo'yicha tartiblangan)", q.month, q.cut([
+        f"{i}. {k}: {money(v['inc'])}\n     {v['n']} o'quvchi · qarzdor {v['debt']} ({_p(_pct(v['debt'], v['n']))}) · "
+        f"davomat {_p(_pct(v['p'], v['a']))}" for i, (k, v) in enumerate(rows, 1)])
+
+
+async def student_payments(db, q):
+    people = {s["id"]: s for s in await _active_students(db, q)}
+    lo, hi = max(q._int(q.raw.get("amount_min")), 0), max(q._int(q.raw.get("amount_max")), 0)
+    rows = [(people[r["student_id"]], r["t"]) for r in await db.fetchall(
+        "SELECT student_id, SUM(amount) AS t FROM payments WHERE month=? GROUP BY student_id", (q.month,))
+        if r["student_id"] in people and r["t"] >= lo and (not hi or r["t"] <= hi)]
+    rows.sort(key=lambda x: (x[1] if q.asc else -x[1], _full(x[0])))
+    if lo or hi:
+        q.labels.append("💵 " + (f"{money(lo)} dan" if lo else "") + (" " if lo and hi else "") + (f"{money(hi)} gacha" if hi else ""))
+    return "To'lagan o'quvchilar", q.month, \
+        [f"Jami: {len(rows)} ta, {money(sum(t for _, t in rows))}", ""] + \
+        q.cut([f"{i}. {_full(s)} ({s['gname']}): {money(t)}" for i, (s, t) in enumerate(rows, 1)])
+
+
+async def advances(db, q):
+    rows = [r for r in await db.fetchall(
+        "SELECT a.*, COALESCE(u.full_name,'Noma''lum') AS name FROM advances a LEFT JOIN users u ON u.tg_id=a.teacher_id "
+        "WHERE a.month=? ORDER BY a.id DESC", (q.month,)) if not q.teacher or r["teacher_id"] == q.teacher["id"]]
+    return "Berilgan avanslar", q.month, [f"Jami: {money(sum(r['amount'] for r in rows))} ({len(rows)} ta)", ""] + q.cut(
+        [f"• {r['name']}: {money(r['amount'])} · {D.show_time(r['created_at'])[:10]}" +
+         (f" · {r['note']}" if r["note"] else "") for r in rows])
+
+
+async def certificates(db, q):
+    people = {s["id"]: s for s in await _active_students(db, q)}
+    rows = [r for r in await db.fetchall("SELECT student_id, subject, grade FROM certificates ORDER BY subject, grade")
+            if r["student_id"] in people]
+    cnt = {}
+    for r in rows:
+        cnt[r["subject"]] = cnt.get(r["subject"], 0) + 1
+    if not q.limit_given:
+        q.limit = MAX_ROWS
+    return "Sertifikatlar", "hozirgi holat", \
+        [f"Jami: {len(rows)} ta, {len({r['student_id'] for r in rows})} o'quvchida"] + \
+        [f"• {k}: {v} ta" for k, v in sorted(cnt.items(), key=lambda x: -x[1])] + [""] + \
+        q.cut([f"{i}. {_full(people[r['student_id']])} ({people[r['student_id']]['gname']}): {r['subject']} {r['grade']}".rstrip()
+               for i, r in enumerate(rows, 1)])
+
+
+async def staff(db, q):
+    rows = await db.fetchall("SELECT u.tg_id, u.full_name, u.role, b.name AS branch FROM users u "
+                             "LEFT JOIN branches b ON b.id=u.branch_id ORDER BY u.full_name")
+    names = {r["tg_id"]: r["full_name"] for r in rows}
+    helpers = {r["tg_id"]: r["teacher_id"] for r in await db.fetchall("SELECT tg_id, teacher_id FROM assistants")}
+    teachers = {r["tg_id"] for r in await db.fetchall("SELECT tg_id FROM teachers")}
+    live = [g for g in q.groups if not g["archived"]]
+    if q.branch:
+        live = [g for g in live if g["branch_id"] == q.branch["id"]]
+    adm = [r for r in rows if r["role"] == "admin" and (not q.branch or r["branch"] in (None, q.branch["name"]))]
+    mine = {}
+    for g in live:
+        mine.setdefault(g["teacher_id"], []).append(g["name"])
+    tch = [r for r in rows if r["tg_id"] in teachers and (not q.branch or r["tg_id"] in mine)]
+    hlp = [r for r in rows if r["tg_id"] in helpers and (not q.branch or helpers[r["tg_id"]] in mine)]
+    out = [f"👨‍🏫 O'qituvchilar: {len(tch)} ta"] + [f"• {r['full_name']}: " + (", ".join(mine.get(r["tg_id"], [])) or "guruhi yo'q") for r in tch]
+    if hlp:
+        out += ["", f"🤝 Yordamchi o'qituvchilar: {len(hlp)} ta"] + [
+            f"• {r['full_name']} → {names.get(helpers[r['tg_id']], '-')}" for r in hlp]
+    out += ["", f"🛡 Adminlar: {len(adm)} ta"] + [f"• {r['full_name']}: {r['branch'] or 'hamma filial'}" for r in adm]
+    return "Xodimlar", "hozirgi holat", out
+
+
+async def leads_list(db, q):
+    rows = [r for r in await db.fetchall(
+        "SELECT l.*, b.name AS branch FROM leads l LEFT JOIN branches b ON b.id=l.branch_id "
+        "WHERE l.status IN ('new','contacted','trial') ORDER BY l.id DESC")
+        if not q.branch or r["branch_id"] in (None, q.branch["id"])]
+    if q.has_day:  # "bugun kim sinov darsiga keladi"
+        rows = [r for r in rows if q.day_from.isoformat() <= (r["trial_at"] or "") <= q.day_to.isoformat()]
+    out = [f"Jami: {len(rows)} ta", ""]
+    return ("Sinov darsiga keladigan lidlar", _days_label(q), out + q.cut([
+        f"• {A.fmt_day(r['trial_at'])} {_full(r).strip()}" + (f" · {r['phone']}" if r["phone"] else "") for r in rows])) \
+        if q.has_day else ("Ochiq lidlar (hali hal bo'lmagan)", "hozirgi holat", out + q.cut([
+            f"• {D.LEAD_STATUS_LABELS[r['status']]} {_full(r).strip()}" + (f" · {r['phone']}" if r["phone"] else "") +
+            (f" · {r['source']}" if r["source"] else "") + f" · {D.show_time(r['created_at'])[:10]}" for r in rows]))
+
+
+async def problems(db, q):
+    """Bazadagi e'tibor kerak bo'lgan joylar."""
+    people = await _active_students(db, q)
+    live = [g for g in q.groups if not g["archived"] and q.has(g["id"])]
+    busy = {s["group_id"] for s in people}
+    pays = [r for r in await db.fetchall(
+        "SELECT p.student_id, p.group_id, COUNT(*) AS n, SUM(p.amount) AS t, s.first_name, s.last_name, s.archived "
+        "FROM payments p LEFT JOIN students s ON s.id=p.student_id WHERE p.month=? "
+        "GROUP BY p.student_id, p.group_id", (q.month,)) if q.has(r["group_id"])]
+    same = {}
+    for s in people:
+        same.setdefault(" ".join(sorted(norm(_full(s)).split())), []).append(s)
+    ids = {g["teacher_id"] for g in live}
+    nophoto = [t["full_name"] for t in await db.fetchall(
+        "SELECT u.tg_id, u.full_name FROM teachers t JOIN users u ON u.tg_id=t.tg_id WHERE t.ref_photo IS NULL "
+        "ORDER BY u.full_name") if q.gids is None or t["tg_id"] in ids]
+    noloc = [b["name"] for b in await db.fetchall("SELECT id, name FROM branches WHERE lat IS NULL OR lng IS NULL")
+             if not q.branch or b["id"] == q.branch["id"]]
+    checks = [
+        ("Bir xil ismli o'quvchilar (ikki marta kiritilgan bo'lishi mumkin)",
+         [f"{_full(v[0])} ({', '.join(s['gname'] for s in v)})" for v in same.values() if len(v) > 1]),
+        (f"{q.month} uchun bir nechta to'lovi bor", [f"{_full(r)}: {r['n']} ta, {money(r['t'])}" for r in pays
+                                                      if r["n"] > 1 and r["last_name"] is not None]),
+        (f"O'chirilgan o'quvchining {q.month} to'lovi tushumda turibdi",
+         [f"{_full(r) if r['last_name'] is not None else 'Nomaʼlum'}: {money(r['t'])}" for r in pays
+          if r["last_name"] is None or r["archived"]]),
+        ("Telefoni yozilmagan o'quvchilar", [f"{_full(s)} ({s['gname']})" for s in people if STUDENT_FILTERS["no_phone"][1](s)]),
+        ("O'qituvchisi yo'q guruhlar", [g["name"] for g in live if not g["teacher_id"]]),
+        ("Filiali belgilanmagan guruhlar", [g["name"] for g in live if not g["branch_id"]]),
+        ("Dars jadvali kiritilmagan guruhlar", [g["name"] for g in live if not g["lesson_days"] or not g["lesson_time"]]),
+        ("O'quvchisi yo'q guruhlar", [g["name"] for g in live if g["id"] not in busy]),
+        ("Joylashuvi belgilanmagan filiallar", noloc),
+        ("Face ID rasmi kiritilmagan o'qituvchilar", nophoto),
+    ]
+    out = []
+    for title, items in checks:
+        if items:
+            out += [f"⚠️ {title}: {len(items)} ta"] + [f"   • {x}" for x in items[:8]] + \
+                ([f"   … yana {len(items) - 8} ta"] if len(items) > 8 else []) + [""]
+    return "Tekshirish kerak bo'lgan joylar", q.month, out[:-1] or ["Kamchilik topilmadi 👍"]
+
+
 async def student_card(db, sid):
     s = await db.fetchone("SELECT s.*, g.name AS gname, u.full_name AS tname FROM students s "
                           "JOIN groups g ON g.id=s.group_id LEFT JOIN users u ON u.tg_id=g.teacher_id "
@@ -515,7 +823,9 @@ async def student_card(db, sid):
 
 
 REPORTS = {f.__name__: f for f in (overview, income, payments, debtors, attendance, absence_streak, absent_list,
-                                   salary, groups, movement, exams, teacher_checkins, leads)}
+                                   salary, students, groups, movement, exams, teacher_checkins, leads, schedule,
+                                   no_attendance, group_card, teacher_card, trend, compare, student_payments,
+                                   advances, certificates, staff, leads_list, problems)}
 
 
 async def run(db, raw):
