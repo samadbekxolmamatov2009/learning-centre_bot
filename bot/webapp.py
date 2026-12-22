@@ -24,6 +24,7 @@ from . import db as D
 from . import faceverify as FV
 from . import jadval as J
 from . import maplink
+from . import odam as O
 from .config import BOT_TOKEN, CENTER_NAME, CHECKIN_RADIUS_M
 from .handlers import normalize_phone, can_access_group
 
@@ -558,8 +559,13 @@ async def api_dashboard(request):
         out_groups.append({"id": g["id"], "name": g["name"], "teacher": g["teacher"] or "-", "students": g["n"],
                            "debtors": g["n"] - g["paid"], "income": g_inc.get(g["id"], 0),
                            "att": round(p * 100 / n) if n else None})
-    total_students = sum(g["students"] for g in out_groups)
-    total_debtors = sum(g["debtors"] for g in out_groups)
+    # Jami sonda ikki guruhda o'qiydigan o'quvchi bitta sanaladi (guruhlar kesimida har birida ko'rinadi).
+    heads = await db.fetchone(
+        "SELECT COUNT(DISTINCT COALESCE(s.person_id,s.id)) n, COUNT(DISTINCT CASE WHEN s.is_registry=0 AND s.frozen=0 "
+        "AND NOT EXISTS(SELECT 1 FROM payments p WHERE p.student_id=s.id AND p.month=?) "
+        f"THEN COALESCE(s.person_id,s.id) END) debt FROM students s JOIN groups g ON g.id=s.group_id{gcond} AND s.hidden=0",
+        (cur,) + bargs)
+    total_students, total_debtors = heads["n"], heads["debt"]
     att_all = await db.fetchone(
         f"SELECT COALESCE(SUM(a.present),0) p, COUNT(*) n FROM attendance a LEFT JOIN groups g ON g.id=a.group_id "
         f"WHERE a.day LIKE ?{bcond}", (cur + "-%",) + bargs)
@@ -593,8 +599,7 @@ def student_out(s, gname=None, paid=None, debt_months=0, last_month_paid=0):
             "created_by_name": s.get("created_by_name") or "", "created_by_role": s.get("created_by_role") or ""}
 
 
-PARENT_COUNT_SQL = "(SELECT COUNT(*) FROM parent_links pl WHERE pl.student_id = s.id) AS parent_count"
-PARENT_COUNT_SQL_PLAIN = "(SELECT COUNT(*) FROM parent_links pl WHERE pl.student_id = students.id) AS parent_count"
+PARENT_COUNT_SQL = D.PARENT_COUNT_SQL
 
 ROLE_LABELS = {"teacher": "o'qituvchi", "admin": "admin", "director": "direktor"}
 
@@ -918,6 +923,106 @@ async def api_students_post(request):
     return web.json_response({"ok": True, "student": student_out(row)})
 
 
+async def api_student_groups(request):
+    """O'quvchining boshqa guruhlari (yoki boshqa guruhdagi, hali bog'lanmagan adashi)."""
+    uid, role, _ = await auth(request)
+    db = request.app["db"]
+    try:
+        sid = int(request.match_info["sid"])
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    if not await _student_access(db, uid, role, sid):
+        return bad("Topilmadi yoki ruxsat yo'q", 404)
+    out = []
+    for m in await O.members(db, sid):
+        if m["id"] == sid:
+            continue
+        ok = await can_access(db, uid, role, m["group_id"])
+        item = {"id": m["id"], "group_name": m["gname"], "teacher": m["tname"] or "", "student": None}
+        if ok:  # to'lov holati faqat shu guruhga ruxsati borlarga
+            row = next((r for r in await D.group_students(db, m["group_id"]) if r["id"] == m["id"]), None)
+            if row:
+                debt = await D.student_debt_months(db, m["id"]) if not row["paid"] else 0
+                item["student"] = student_out(row, m["gname"], bool(row["paid"]), debt)
+        out.append(item)
+    return web.json_response({"others": out})
+
+
+async def api_student_enroll(request):
+    """Bor o'quvchini yana bitta guruhga qo'shadi (har guruhning to'lovi va davomati alohida)."""
+    uid, role, full_name = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        sid, gid = int(request.match_info["sid"]), int((await request.json())["group"])
+    except Exception:
+        return bad("Guruh tanlanmagan")
+    if not await _student_access(db, uid, role, sid) or not await can_access(db, uid, role, gid):
+        return bad("Topilmadi yoki ruxsat yo'q", 403)
+    try:
+        new = await O.enroll(db, sid, gid, full_name, role)
+    except O.OdamError as e:
+        return bad(str(e))
+    return web.json_response({"ok": True, "id": new})
+
+
+async def api_student_unlink(request):
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        sid = int(request.match_info["sid"])
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    if not await _student_access(db, uid, role, sid):
+        return bad("Topilmadi yoki ruxsat yo'q", 404)
+    await O.unlink(db, sid)
+    return web.json_response({"ok": True})
+
+
+async def _scope_students(db, uid, role):
+    scope = await D.admin_branch_scope(db, uid, role)
+    return await db.fetchall(
+        "SELECT s.*, g.name AS gname, u.full_name AS tname FROM students s JOIN groups g ON g.id=s.group_id "
+        "LEFT JOIN users u ON u.tg_id=g.teacher_id WHERE s.hidden=0 AND g.archived=0" +
+        (" AND g.branch_id=?" if scope is not None else "") + " ORDER BY s.last_name, s.first_name, g.name",
+        (scope,) if scope is not None else ())
+
+
+async def api_persons_get(request):
+    """Turli guruhlarda alohida yozilgan, bitta odam bo'lishi mumkin bo'lgan o'quvchilar."""
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    found = O.suggest(await _scope_students(request.app["db"], uid, role))
+    return web.json_response({"clusters": [{"clash": c["clash"], "rows": [
+        {"id": s["id"], "name": f"{s['last_name']} {s['first_name']}", "grade": s["grade"], "phone": s["phone"],
+         "group": s["gname"], "teacher": s["tname"] or "", "on": s["id"] in c["on"]} for s in c["rows"]]} for c in found]})
+
+
+async def api_persons_link(request):
+    uid, role, _ = await auth(request)
+    if role not in ("admin", "director"):
+        return bad("Ruxsat yo'q", 403)
+    db = request.app["db"]
+    try:
+        links = [[int(i) for i in ids] for ids in (await request.json())["links"]]
+    except Exception:
+        return bad("So'rov noto'g'ri")
+    if not links or any(len(set(ids)) < 2 for ids in links):
+        return bad("Kamida ikkita o'quvchi tanlang")
+    allowed = {s["id"] for s in await _scope_students(db, uid, role)}
+    if not {i for ids in links for i in ids} <= allowed:
+        return bad("O'quvchi topilmadi yoki ruxsat yo'q", 403)
+    try:
+        await O.link(db, links)
+    except O.OdamError as e:
+        return bad(str(e))
+    return web.json_response({"ok": True, "linked": len(links)})
+
+
 async def _student_access(db, uid, role, sid):
     s = await db.fetchone("SELECT * FROM students WHERE id=?", (sid,))
     if not s or not await can_access(db, uid, role, s["group_id"]):
@@ -962,6 +1067,8 @@ async def api_student_patch(request):
         new_g = await db.fetchone("SELECT name FROM groups WHERE id=? AND archived=0", (new_gid,))
         if not new_g:
             return bad("Bu guruh arxivlangan, o'quvchi ko'chirib bo'lmaydi")
+        if await O.in_group(db, sid, new_gid):
+            return bad("O'quvchi bu guruhda allaqachon bor")
         new_gname = new_g["name"]
         sets.append("group_id=?"); args.append(new_gid)
         changed.append(f"guruh (→ {new_gname})")
@@ -975,7 +1082,13 @@ async def api_student_patch(request):
         return bad("O'zgartiriladigan narsa yo'q")
     args.append(sid)
     await db.execute(f"UPDATE students SET {', '.join(sets)} WHERE id=?", tuple(args))
-    row = await db.fetchone(f"SELECT *, {PARENT_COUNT_SQL_PLAIN} FROM students WHERE id=?", (sid,))
+    row = await db.fetchone("SELECT * FROM students WHERE id=?", (sid,))
+    if s["person_id"]:  # ism, sinf, telefon - odamniki: o'zgargani boshqa guruhlariga ham yoziladi
+        diff = [c for c in ("first_name", "last_name", "grade", "phone") if row[c] != s[c]]
+        if diff:
+            await db.execute(f"UPDATE students SET {', '.join(c + '=?' for c in diff)} WHERE person_id=? AND archived=0",
+                             (*(row[c] for c in diff), s["person_id"]))
+    row = await db.fetchone(f"SELECT s.*, {PARENT_COUNT_SQL} FROM students s WHERE s.id=?", (sid,))
     if role == "teacher" and changed:
         g = await db.fetchone("SELECT branch_id FROM groups WHERE id=?", (row["group_id"],))
         text = (f"✏️ <b>O'quvchi ma'lumoti o'zgartirildi</b>\n"
@@ -1388,7 +1501,7 @@ async def api_exam_notify_parents(request):
     sent, not_linked = 0, []
     for r in rows:
         name = f"{r['last_name']} {r['first_name']}"
-        parents = await db.fetchall("SELECT parent_tg_id FROM parent_links WHERE student_id=?", (r["student_id"],))
+        parents = await D.parents_of(db, r["student_id"])
         if not parents:
             not_linked.append(name)
             continue
@@ -1685,7 +1798,7 @@ async def api_debtors_notify(request):
     sent, not_linked = 0, []
     for r in rows:
         name = f"{r['last_name']} {r['first_name']}"
-        parents = await db.fetchall("SELECT parent_tg_id FROM parent_links WHERE student_id=?", (r["id"],))
+        parents = await D.parents_of(db, r["id"])
         if not parents:
             not_linked.append(name)
             continue
@@ -2608,9 +2721,13 @@ async def api_parent_me(request):
     uid = await auth_any(request)
     db = request.app["db"]
     rows = await db.fetchall(
-        "SELECT s.*, g.name AS gname, g.id AS gid, u.full_name AS tname FROM parent_links pl "
-        "JOIN students s ON s.id=pl.student_id LEFT JOIN groups g ON g.id=s.group_id "
-        "LEFT JOIN users u ON u.tg_id=g.teacher_id WHERE pl.parent_tg_id=? ORDER BY s.last_name", (uid,))
+        # Bitta guruhiga ulangan ota-ona bolaning boshqa faol guruhlarini ham ko'radi.
+        "SELECT s.*, g.name AS gname, g.id AS gid, u.full_name AS tname FROM students s "
+        "LEFT JOIN groups g ON g.id=s.group_id LEFT JOIN users u ON u.tg_id=g.teacher_id WHERE "
+        "s.id IN (SELECT student_id FROM parent_links WHERE parent_tg_id=?) OR (s.hidden=0 "
+        "AND s.person_id IN (SELECT x.person_id FROM parent_links pl JOIN students x ON x.id=pl.student_id "
+        "WHERE pl.parent_tg_id=?) AND s.id NOT IN (SELECT student_id FROM parent_blocks WHERE parent_tg_id=?)) "
+        "ORDER BY s.last_name, s.first_name, g.name", (uid, uid, uid))
     if not rows:
         return web.json_response({"linked": False})
     mo = D.current_month()
@@ -2644,9 +2761,14 @@ async def api_parent_unlink(request):
         sid = int(request.match_info["sid"])
     except Exception:
         return bad("So'rov noto'g'ri")
-    await db.batch([
-        ("DELETE FROM parent_links WHERE parent_tg_id=? AND student_id=?", (uid, sid)),
-        ("INSERT OR IGNORE INTO parent_blocks(parent_tg_id, student_id) VALUES(?,?)", (uid, sid))])
+    # Bolaning hamma guruhidan uziladi, aks holda boshqa guruhi orqali yana ko'rinib qolardi.
+    ids = [m["id"] for m in await O.members(db, sid, active=False)] or [sid]
+    mine = await db.fetchone("SELECT 1 FROM parent_links WHERE parent_tg_id=? AND student_id IN "
+                             f"({','.join('?' * len(ids))})", (uid, *ids))
+    if mine:
+        await db.batch([x for i in ids for x in (
+            ("DELETE FROM parent_links WHERE parent_tg_id=? AND student_id=?", (uid, i)),
+            ("INSERT OR IGNORE INTO parent_blocks(parent_tg_id, student_id) VALUES(?,?)", (uid, i)))])
     return web.json_response({"ok": True})
 
 
@@ -2674,6 +2796,11 @@ def create_app(db, bot=None) -> web.Application:
     app.router.add_get("/api/students", api_students_get)
     app.router.add_post("/api/students", api_students_post)
     app.router.add_patch("/api/students/{sid}", api_student_patch)
+    app.router.add_get("/api/students/{sid}/groups", api_student_groups)
+    app.router.add_post("/api/students/{sid}/enroll", api_student_enroll)
+    app.router.add_post("/api/students/{sid}/unlink", api_student_unlink)
+    app.router.add_get("/api/persons", api_persons_get)
+    app.router.add_post("/api/persons/link", api_persons_link)
     app.router.add_delete("/api/students/{sid}", api_student_delete)
     app.router.add_get("/api/students-archived", api_archived_students_get)
     app.router.add_get("/api/students/{sid}/attendance", api_student_attendance_get)

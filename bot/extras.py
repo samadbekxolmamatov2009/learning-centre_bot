@@ -14,6 +14,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font
 
 from . import db as D
+from . import odam as O
 from .config import TZ_OFFSET, REMINDER_HOUR, WEBAPP_URL
 from .importer import parse_file
 from .pdfgen import staff_checkin_pdf
@@ -63,6 +64,8 @@ async def mv_do(c: CallbackQuery, db):
     g = await db.fetchone("SELECT * FROM groups WHERE id=?", (int(gid),))
     if not s or not g:
         return await c.answer("Topilmadi", show_alert=True)
+    if await O.in_group(db, s["id"], g["id"]):
+        return await c.answer("O'quvchi bu guruhda allaqachon bor", show_alert=True)
     # Joriy oy to'lovlari ham o'quvchi bilan ko'chadi: tushum va oylik yangi guruhga o'tadi,
     # ikkala o'qituvchida bir xil o'quvchi ikki marta hisoblanmaydi. Eski oylar o'zgarmaydi.
     await db.batch([("UPDATE students SET group_id=? WHERE id=?", (g["id"], s["id"])),
@@ -112,7 +115,8 @@ async def ph_save(m: Message, db, state: FSMContext):
     if phone is None:
         return await m.answer("Raqam noto'g'ri. Masalan: 90 123 45 67")
     sid = (await state.get_data())["student_id"]
-    await db.execute("UPDATE students SET phone=? WHERE id=?", (phone, sid))
+    await db.execute("UPDATE students SET phone=? WHERE archived=0 AND COALESCE(person_id,id)="
+                     "(SELECT COALESCE(person_id,id) FROM students WHERE id=?)", (phone, sid))
     await state.clear()
     await m.answer(f"✅ Saqlandi: {phone or 'raqamsiz'}")
 
@@ -718,13 +722,14 @@ async def stats(m: Message, db):
     cur, prev = prev_months(2)
     income = {mo: (await db.fetchone("SELECT COALESCE(SUM(amount),0) t FROM payments WHERE month=?", (mo,)))["t"]
               for mo in (cur, prev)}
-    n_students = (await db.fetchone("SELECT COUNT(*) n FROM students WHERE hidden=0"))["n"]
-    n_reg = (await db.fetchone("SELECT COUNT(*) n FROM students WHERE is_registry=1 AND hidden=0"))["n"]
-    n_paid = (await db.fetchone(
-        "SELECT COUNT(DISTINCT s.id) n FROM students s LEFT JOIN payments p "
-        "ON p.student_id=s.id AND p.month=? WHERE s.hidden=0 "
-        "AND (p.id IS NOT NULL OR s.is_registry=1 OR s.frozen=1)",
-        (cur,)))["n"]
+    # Ikki guruhda o'qiydigan o'quvchi bitta sanaladi; kamida bitta guruhi to'lanmagan bo'lsa - qarzdor.
+    row = await db.fetchone(
+        "SELECT COUNT(DISTINCT COALESCE(s.person_id,s.id)) n, "
+        "COUNT(DISTINCT CASE WHEN s.is_registry=1 THEN COALESCE(s.person_id,s.id) END) reg, "
+        "COUNT(DISTINCT CASE WHEN s.is_registry=0 AND s.frozen=0 AND NOT EXISTS(SELECT 1 FROM payments p "
+        "WHERE p.student_id=s.id AND p.month=?) THEN COALESCE(s.person_id,s.id) END) debt "
+        "FROM students s WHERE s.hidden=0", (cur,))
+    n_students, n_reg, n_paid = row["n"], row["reg"], row["n"] - row["debt"]
     reg_total = await D.registry_total(db, cur)
     salaries = 0
     for t in await db.fetchall("SELECT tg_id FROM teachers"):
