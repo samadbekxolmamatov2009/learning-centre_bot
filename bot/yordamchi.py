@@ -28,9 +28,24 @@ EXAMPLES = ("• Bu oy ahvol qanday?\n"
             "• Noyabrda qaysi o'qituvchi eng ko'p tushum qildi?\n"
             "• Telefon raqami yozilmagan o'quvchilar kimlar?\n"
             "• Bu oy kimlar ketib qoldi?\n"
-            "• Aziza Valiyeva haqida ma'lumot")
+            "• Ertaga qanday darslar bor?\n"
+            "• Bazada nimalarni tekshirishim kerak?\n"
+            "• Aziza Valiyeva haqida ma'lumot\n"
+            "• Nimalarni so'rasam bo'ladi?")
 HELP = ("🧠 AI yordamchi yoqildi. Savolingizni oddiy qilib yozing:\n\n" + EXAMPLES +
         "\n\nRaqamlar bazadan olinadi, AI ularni o'zi yozmaydi. Yordamchi hech narsani o'zgartirmaydi.\n\nTugatish: /cancel")
+
+CAPS = ("🧠 Mana bular haqida so'rashingiz mumkin:\n\n"
+        "💰 Pul: umumiy ahvol, tushum, bugun/kecha kim to'ladi, qarzdorlar va taxminiy qarz, kim kam yoki ko'p "
+        "to'lagan, oyliklar, avanslar\n\n"
+        "📋 Davomat: foizi, bugun kim kelmadi, kim ketma-ket qoldiryapti, qaysi darsda davomat olinmagan, "
+        "o'qituvchilar kechikishi\n\n"
+        "👥 O'quvchilar: bittasi haqida hammasi, sinf bo'yicha, telefoni yo'qlar, ota-onasi ulanmaganlar, "
+        "muzlatilgan, reyestr, yangi kelgan va ketganlar, nazorat natijalari, sertifikatlar\n\n"
+        "🏫 Markaz: guruh yoki o'qituvchi haqida, dars jadvali, filial va ustozlarni solishtirish, "
+        "oxirgi 6 oy dinamikasi, xodimlar\n\n"
+        "🧲 Lidlar: statistika, kimga qo'ng'iroq qilish kerak, kim sinov darsiga keladi\n\n"
+        "🔍 \"Bazada nimalarni tekshirishim kerak?\": takror o'quvchi, ortiqcha to'lov, to'ldirilmagan joylar")
 
 PROMPT = """O'zbekistondagi o'quv markazi direktori botga savol yozdi. Savolga javob beradigan hisobotlarni tanla \
 (odatda bitta, ko'pi bilan {n} ta). O'zing javob yozma. Bugun: {today} ({weekday}). Filiallar: {branches}.
@@ -40,7 +55,7 @@ Hisobotlar (report):
 solishtirish. "Qanday ketyapmiz", "filial qanday" kabi savollar ham shu.
 - income: bir oy uchun tushum, guruh/filial/o'qituvchi kesimida (by).
 - payments: aniq kun(lar)da kiritilgan to'lovlar ("bugun qancha tushdi", "kecha kim to'ladi"). day_from/day_to.
-- debtors: qarzdorlar ro'yxati (by bo'sh) yoki qayerda ko'pligi (by=group/branch/teacher). min = kamida necha oy qarz.
+- debtors: qarzdorlar ro'yxati va taxminiy jami qarz summasi (by bo'sh) yoki qayerda ko'pligi (by=group/branch/teacher). min = kamida necha oy qarz.
 - attendance: oylik davomat foizi, by=group/branch/teacher yoki by=student. by=student da min = kamida nechta dars qoldirgan.
 - absence_streak: hozir ketma-ket dars qoldirayotgan o'quvchilar. min = nechta dars.
 - absent_list: aniq kun(lar)da darsga kelmagan o'quvchilar. day_from/day_to.
@@ -52,7 +67,25 @@ Sinf aytilsa grade ("9"). Qaysi guruhda ko'pligi so'ralsa by=group.
 - movement: oy davomida yangi qo'shilgan va ketgan (o'chirilgan) o'quvchilar.
 - exams: nazorat/test natijalari, by=group/teacher/branch yoki by=student (eng yaxshi/yomon o'quvchilar).
 - teacher_checkins: o'qituvchilarning o'zi darsga kelishi/kechikishi. Aniq kun aytilsa day_from.
-- leads: lidlar (yangi mijozlar), reklama manbalari, konversiya.
+- leads: lidlar (yangi mijozlar) statistikasi, reklama manbalari, konversiya.
+- leads_list: hali hal bo'lmagan lidlar ro'yxati telefoni bilan ("kimga qo'ng'iroq qilish kerak"). Sinov darsiga \
+aniq kuni keladiganlar so'ralsa day_from/day_to.
+- schedule: dars jadvali: "bugun/ertaga qanday darslar bor" (day_from/day_to, kelajak ham mumkin) yoki \
+guruh/o'qituvchining haftalik jadvali (group/teacher, kunsiz).
+- no_attendance: dars bo'lgan, lekin davomat olinmagan guruhlar. day_from/day_to.
+- group_card: aytilgan guruh haqida umumiy ma'lumot (o'quvchi, tushum, qarzdor, davomat, jadval). group shart.
+- teacher_card: aytilgan o'qituvchi haqida umumiy ma'lumot. teacher shart.
+- trend: oxirgi 6 oy dinamikasi: tushum, to'laganlar, kelgan-ketganlar ("o'syapmizmi").
+- compare: filiallarni, o'qituvchilarni yoki guruhlarni hamma ko'rsatkich bo'yicha solishtirish, \
+"eng yaxshi ustoz/filial". by shart.
+- student_payments: bir oy uchun kim qancha to'lagani, eng ko'p/kam to'laganlar. "300 mingdan kam" = amount_max 300000, \
+"500 mingdan ko'p" = amount_min 500000.
+- advances: o'qituvchilarga berilgan avanslar.
+- certificates: o'quvchilarning sertifikatlari.
+- staff: xodimlar: o'qituvchilar, yordamchilar, adminlar soni va ro'yxati.
+- problems: bazadagi kamchilik va xatolar: takror o'quvchi, ikki marta kiritilgan to'lov, telefon/jadval/filial yo'qligi. \
+"Nimalarni tekshirishim kerak", "bazada xato bormi".
+- help: yordamchi nimalarni bilishi, qanday savol berish mumkinligi.
 - student: ismi aytilgan bitta o'quvchi haqida har qanday savol. student ga ismini yoz.
 - action: direktor biror narsani o'zgartirish, o'chirish, kiritish yoki xabar yuborishni so'rayapti.
 - unknown: yuqoridagilarning hech biri javob bermaydi.
@@ -82,12 +115,13 @@ parametrlarni saqlab, faqat aytilganini o'zgartir. Mustaqil savol bo'lsa, olding
 
 _STR = {"type": "string"}
 _PROPS = {
-    "report": {"type": "string", "enum": [*H.REPORTS, "student", "action", "unknown"]},
+    "report": {"type": "string", "enum": [*H.REPORTS, "student", "help", "action", "unknown"]},
     "month": _STR, "branch": _STR, "group": _STR, "teacher": _STR, "student": _STR,
     "by": {"type": "string", "enum": ["", "group", "branch", "teacher", "student"]},
     "min": {"type": "integer"}, "order": {"type": "string", "enum": ["desc", "asc"]}, "limit": {"type": "integer"},
     "day_from": _STR, "day_to": _STR,
     "filter": {"type": "string", "enum": list(H.STUDENT_FILTERS)}, "grade": _STR,
+    "amount_min": {"type": "integer"}, "amount_max": {"type": "integer"},
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reports"], "properties": {
     "reports": {"type": "array", "items": {"type": "object", "additionalProperties": False,
@@ -131,8 +165,10 @@ async def _answer(db, raw):
     if raw["report"] == "action":
         return ("Men faqat ma'lumot beraman, hech narsani o'zgartira olmayman. Buni ilovada yoki menyudagi "
                 "tugmalar orqali qiling (to'lov uchun: 🤖 AI kassir)."), []
+    if raw["report"] == "help":
+        return CAPS, []
     if raw["report"] == "unknown":
-        return "Bu savolga javob beradigan ma'lumotim yo'q yoki savolni tushunmadim. Masalan:\n\n" + EXAMPLES, []
+        return "Bu savolga javob beradigan hisobotim yo'q yoki savolni tushunmadim.\n\n" + CAPS, []
     try:
         return await H.run(db, raw)
     except H.ReportError as e:
@@ -172,7 +208,7 @@ async def yo_ask(m: Message, db, state: FSMContext):
         log.exception("AI yordamchi: hisobotda xato: %s", reports)
         text = "⚠️ Hisobotni tayyorlashda xato bo'ldi, qayta urinib ko'ring."
         return await (wait.edit_text(text) if first else m.answer(text))
-    if all(r["report"] not in ("action", "unknown") for r in reports):
+    if all(r["report"] not in ("help", "action", "unknown") for r in reports):
         await state.update_data(yo_prev=[m.text, reports])
 
 

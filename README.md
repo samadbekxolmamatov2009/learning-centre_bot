@@ -402,6 +402,9 @@ ko'p?", "kim ketma-ket 3 ta dars qoldirdi?", "bugun qancha pul tushdi?". Davomin
   hisoblaydi** (`bot/hisobot.py`), ta'riflari Paneldagi bilan bir xil.
 - Javob tepasida qaysi hisobot, oy va filial/guruh olingani yoziladi: AI savolni noto'g'ri tushunsa, shundan ko'rinadi.
 - Hech narsani o'zgartira olmaydi, faqat o'qiydi.
+- "Nimalarni so'rasam bo'ladi?" deb yozilsa, hamma imkoniyatlari ro'yxati chiqadi (pul, davomat, o'quvchilar, jadval, lidlar...).
+- "Bazada nimalarni tekshirishim kerak?": takror o'quvchi, ortiqcha to'lov, telefoni/jadvali/filiali yo'qlar.
+- "Taxminiy qarz" faqat taxmin: bazada oylik narx saqlanmaydi, o'quvchining oxirgi yoki guruhidagi o'rtacha to'lovi olinadi.
 - Anthropic'ga savol matni (oldingi savol bilan) va filial nomlari yuboriladi, o'quvchilar ro'yxati va hisobotlar yuborilmaydi.
 - Yangi hisobot qo'shish: `hisobot.py` da funksiya yozib, `REPORTS` ga va `yordamchi.py` dagi `PROMPT` ga qo'shiladi.
 
