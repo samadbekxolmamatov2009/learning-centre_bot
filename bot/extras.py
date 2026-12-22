@@ -290,7 +290,7 @@ async def check_attendance_reminders(bot: Bot, db):
     today = now.date().isoformat()
     for g in await db.fetchall("SELECT g.id, g.name, g.teacher_id, g.lesson_days, g.lesson_time, u.full_name tname "
                                "FROM groups g LEFT JOIN users u ON u.tg_id=g.teacher_id "
-                               "WHERE g.lesson_days<>'' AND g.lesson_time<>'' AND g.teacher_id IS NOT NULL"):
+                               "WHERE g.archived=0 AND g.lesson_days<>'' AND g.lesson_time<>'' AND g.teacher_id IS NOT NULL"):
         t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], str(now.isoweekday()))
         if not t:
             continue
@@ -350,7 +350,7 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
         "SELECT g.id, g.name, g.teacher_id, g.lesson_days, g.lesson_time, u.full_name tname "
         "FROM groups g JOIN teachers t ON t.tg_id=g.teacher_id "
         "LEFT JOIN users u ON u.tg_id=g.teacher_id "
-        "WHERE t.ref_photo IS NOT NULL AND g.lesson_days<>'' AND g.lesson_time<>'' "
+        "WHERE t.ref_photo IS NOT NULL AND g.archived=0 AND g.lesson_days<>'' AND g.lesson_time<>'' "
         "AND g.teacher_id IS NOT NULL")
     for g in rows:
         t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], weekday)
@@ -414,7 +414,9 @@ def _checkin_color(lesson_time, arrived, now):
         if start and now < start + timedelta(minutes=CHECKIN_LATE_AFTER_MIN):
             return "gray", "Dars vaqti kelmagan"
         return "red", "Kelmadi"
-    delay = (arrived - start).total_seconds() / 60 if start else 0
+    if start is None:
+        return "green", "Keldi (dars vaqti yo'q)"
+    delay = (arrived - start).total_seconds() / 60
     if delay <= 0:
         return "green", "O'z vaqtida"
     if delay <= CHECKIN_LATE_AFTER_MIN:
@@ -458,12 +460,13 @@ async def send_daily_checkin_pdf(bot: Bot, db):
                 continue
             lt = D.lesson_time_for_day(r["lesson_days"], r["lesson_time"], weekday)
             arrived = arrivals.get((r["tid"], br["id"]))
-            color, label = _checkin_color(lt, arrived, now)
+            # Dars kunlari kiritilmagan guruhda bugun dars bormi, noma'lum - "Kelmadi" deb bo'lmaydi.
+            color, label = _checkin_color(lt, arrived, now) if r["lesson_days"] else ("gray", "Jadval kiritilmagan")
             if label == "Kelmadi" and r["tid"] in anywhere:
                 label = "Boshqa filialda o'tgan"
             out.append({"teacher": r["tname"] or "Noma'lum", "group": r["gname"], "lesson_time": lt,
                        "time": arrived.strftime("%H:%M") if arrived else None, "color": color, "label": label})
-        out.sort(key=lambda x: (x["teacher"], x["lesson_time"] or ""))
+        out.sort(key=lambda x: (x["teacher"], (x["lesson_time"] or "99:99").zfill(5)))
         await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
         if not out:
             continue
