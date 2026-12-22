@@ -317,11 +317,7 @@ async def api_group_checkin_post(request):
     now = D.now_local()
     today = now.date()
     status = D.checkin_arrival_status(g["lesson_days"], g["lesson_time"], today, now)
-    await db.execute(
-        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo, status) VALUES(?,?,?,?,?,?) "
-        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, "
-        "photo=excluded.photo, status=excluded.status",
-        (uid, gid, today.isoformat(), dist, photo, status))
+    await D.save_teacher_checkin(db, uid, gid, today, dist, photo, status)
     return web.json_response({"ok": True})
 
 
@@ -379,11 +375,7 @@ async def api_self_checkin_post(request):
     if not matched:
         return bad(note or "Yuzingiz tasdiqlanmadi, qayta urinib ko'ring")
     status = D.checkin_arrival_status(group["lesson_days"], group["lesson_time"], today, now)
-    await db.execute(
-        "INSERT INTO teacher_checkins(teacher_id, group_id, day, distance_m, photo, status) VALUES(?,?,?,?,?,?) "
-        "ON CONFLICT(teacher_id, group_id, day) DO UPDATE SET distance_m=excluded.distance_m, "
-        "photo=excluded.photo, status=excluded.status",
-        (uid, group["id"], today.isoformat(), dist, photo, status))
+    await D.save_teacher_checkin(db, uid, group["id"], today, dist, photo, status)
     return web.json_response({"ok": True})
 
 
@@ -1047,6 +1039,7 @@ async def api_payments_get(request):
         return bad("Topilmadi yoki ruxsat yo'q", 404)
     rows = await db.fetchall("SELECT * FROM payments WHERE student_id=? ORDER BY id DESC LIMIT 10", (sid,))
     return web.json_response({"payments": [{"id": r["id"], "amount": r["amount"], "month": r["month"],
+                                            "method": D.PAY_METHODS.get(r["method"], ""),
                                             "created_at": str(r["created_at"])} for r in rows]})
 
 

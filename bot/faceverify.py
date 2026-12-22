@@ -10,14 +10,10 @@ odamni bekorga rad etish holatlarini kamaytiradi."""
 import base64
 import logging
 
-import aiohttp
-
+from . import ai
 from .config import ANTHROPIC_API_KEY
 
 log = logging.getLogger(__name__)
-
-ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
-MODEL = "claude-haiku-5-5"
 
 PROMPT_ONE_REF = (
     "Sen davomat tizimi uchun yuzni tekshiryapsan. Birinchi rasm - direktor yuklagan namuna "
@@ -44,84 +40,43 @@ PROMPT_TAIL = (
     "Agar umumiy ko'rinish o'xshash bo'lsa-da, shu aniq belgilarning birortasida ham sezilarli "
     "farq bo'lsa - bu BOSHQA ODAM. Faqat shu aniq belgilar mos kelgandagina, yoki yuz umuman "
     "ko'rinmasa/aniqlab bo'lmaydigan darajada xira bo'lsa ham boshqa odam deb hisobla.\n\n"
-    "Tahlilingni qisqa (1-2 jumla) qilib yoz, so'ngra natijani albatta 'face_verdict' "
-    "funksiyasi orqali qaytar."
+    "Avval 'reason' ga qaysi belgilar mos kelgani yoki farq qilganini 1-2 jumlada yoz, "
+    "so'ng shunga qarab 'same_person' ni belgila."
 )
 
-# Erkin matnni ("XULOSA: HA/YOQ" kabi) tahlil qilish ba'zan "tushunarsiz" xatoga olib kelardi -
-# model har doim ham so'ralgan formatga qat'iy rioya qilavermaydi (ayniqsa Haiku). Shuning
-# uchun endi natija erkin matndan emas, API'ning tool-use (funksiya chaqiruvi) imkoniyati
-# orqali olinadi - bu schema bilan kafolatlangan, parsing xatosi imkonsiz.
-_TOOL = {
-    "name": "face_verdict",
-    "description": "Oxirgi (kandidat) rasmdagi yuz namuna rasm(lar)dagi bilan bir xil odammi - solishtirish natijasi.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "same_person": {"type": "boolean", "description": "Kandidat rasmdagi odam namuna "
-                            "rasm(lar)dagi bilan aynan bir xil odammi (HA/YOQ)"},
-            "reason": {"type": "string", "description": "Nima uchun shunday xulosaga kelganing - "
-                      "qisqa (1-2 jumla) izoh"},
-        },
-        "required": ["same_person", "reason"],
+# "reason" ataylab birinchi: model avval belgilarni solishtirib yozadi, keyin hukm chiqaradi.
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reason": {"type": "string", "description": "Qaysi yuz belgilari mos keldi yoki farq qildi (1-2 jumla)"},
+        "same_person": {"type": "boolean", "description": "Oxirgi rasmdagi odam namunadagi bilan aynan bir xil odammi"},
     },
+    "required": ["reason", "same_person"],
+    "additionalProperties": False,
 }
 
 
-def _build_body(ref_photos: list[bytes], candidate_photo: bytes) -> dict:
-    content = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                            "data": base64.b64encode(p).decode()}}
-               for p in ref_photos]
-    content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                 "data": base64.b64encode(candidate_photo).decode()}})
-    intro = PROMPT_ONE_REF if len(ref_photos) == 1 else PROMPT_MANY_REF.format(n=len(ref_photos))
-    content.append({"type": "text", "text": intro + PROMPT_TAIL})
-    return {"model": MODEL, "max_tokens": 600, "messages": [{"role": "user", "content": content}],
-            "tools": [_TOOL], "tool_choice": {"type": "tool", "name": "face_verdict"}}
-
-
-async def _ask_claude(ref_photos: list[bytes], candidate_photo: bytes) -> tuple[bool | None, str]:
-    """-> (xulosa yoki None agar tushunarsiz/xato, javob matni yoki xato izohi)."""
-    headers = {"x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01",
-              "content-type": "application/json"}
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(ANTHROPIC_URL, json=_build_body(ref_photos, candidate_photo),
-                                    headers=headers, timeout=aiohttp.ClientTimeout(total=30)) as resp:
-                if resp.status != 200:
-                    text = await resp.text()
-                    log.warning("Yuz tekshirish API xatosi: %s %s", resp.status, text)
-                    return None, "Tekshiruv xizmati javob bermadi, qayta urinib ko'ring"
-                data = await resp.json()
-    except Exception:
-        log.exception("Yuz tekshirish so'rovi muvaffaqiyatsiz")
-        return None, "Tekshiruv xizmatiga ulanib bo'lmadi, qayta urinib ko'ring"
-    for block in data.get("content", []):
-        if block.get("type") == "tool_use" and block.get("name") == "face_verdict":
-            inp = block.get("input") or {}
-            same = inp.get("same_person")
-            if isinstance(same, bool):
-                return same, inp.get("reason", "")
-    if data.get("stop_reason") == "max_tokens":
-        log.warning("Yuz tekshirish javobi max_tokens'da kesilib qoldi: %r", data)
-    log.warning("Yuz tekshirish javobida face_verdict chaqiruvi topilmadi: %r", data)
-    return None, "face_verdict chaqiruvi topilmadi"
+def image_block(data: bytes, media_type: str = "image/jpeg") -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type,
+                                        "data": base64.b64encode(data).decode()}}
 
 
 async def verify_same_person(ref_photos: bytes | list[bytes], candidate_photo: bytes) -> tuple[bool, str]:
     """ref_photos - direktor yuklagan namuna rasm(lar) (bitta bytes yoki ro'yxat - masalan
     old/chap/o'ng burchak). -> (mos keldimi, sabab/izoh). Xato yoki kalit sozlanmagan
-    bo'lsa (False, izoh). Javob tushunarsiz bo'lsa, bir marta qayta so'raladi."""
+    bo'lsa (False, izoh)."""
     if not ANTHROPIC_API_KEY:
         return False, "Yuz tekshirish sozlanmagan (ANTHROPIC_API_KEY yo'q)"
     photos = [ref_photos] if isinstance(ref_photos, (bytes, bytearray)) else list(ref_photos)
     if not photos:
         return False, "Direktor hali namuna rasmingizni yuklamagan"
-    for attempt in range(2):
-        verdict, info = await _ask_claude(photos, candidate_photo)
-        if verdict is not None:
-            return (True, "") if verdict else (False, "Yuzingiz namuna rasmga mos kelmadi")
-        if "xizmat" in info:  # tarmoq/API xatosi - qayta urinishning foydasi yo'q
-            return False, info
-        log.warning("Yuz tekshirish javobi tushunarsiz (urinish %d): %r", attempt + 1, info)
-    return False, "Tekshiruv natijasi tushunarsiz bo'ldi, qayta urinib ko'ring"
+    intro = PROMPT_ONE_REF if len(photos) == 1 else PROMPT_MANY_REF.format(n=len(photos))
+    content = [image_block(p) for p in photos + [candidate_photo]]
+    content.append({"type": "text", "text": intro + PROMPT_TAIL})
+    try:
+        res = await ai.ask_json(content, "face_verdict", _SCHEMA,
+                                valid=lambda r: isinstance(r.get("same_person"), bool))
+    except ai.AIError as e:
+        return False, str(e)
+    log.info("Yuz tekshiruvi: same_person=%s", res["same_person"])
+    return (True, "") if res["same_person"] else (False, "Yuzingiz namuna rasmga mos kelmadi")

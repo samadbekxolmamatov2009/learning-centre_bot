@@ -381,6 +381,20 @@ o'quvchining ota-onasiga avtomatik xabar qilib yuboriladi. Ota-onasi hali ulanma
 ularning ismi o'qituvchiga shu yerning o'zida ko'rsatiladi — shulardan "👪 Ota-onaga havola" orqali
 ulanish mumkin.
 
+## AI kassir (chatda)
+Admin/direktor chatdagi **"🤖 AI kassir"** tugmasini bosib, to'lovlarni oddiy gap bilan yozadi (bitta xabarda
+20 tagacha: "Aziza 300 click, Bekzod 450 naqd, Madina 400 noyabr uchun") yoki chek rasmini yuboradi. Claude
+faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'zi topadi.
+- **✅ Saqlash bosilmaguncha hech narsa yozilmaydi**; tugma bir necha marta bosilsa ham to'lov bir marta yoziladi.
+- Ism bir nechta o'quvchiga mos kelsa yoki imlosi boshqacha bo'lsa, bot tugmalar bilan qaysi o'quvchi ekanini so'raydi.
+- Shu oy uchun to'lov allaqachon bo'lsa, ogohlantiradi. Oy aytilmasa joriy oy olinadi, "📅 Oyni o'zgartirish"
+  ro'yxatdagi **hamma** to'lovning oyini o'zgartiradi.
+- Chekda o'quvchi ismi bo'lmasa (Click/Payme'da odatda yo'q), rasm tagiga yoki keyingi xabarda yoziladi.
+- Filial admini faqat o'z filialidagi o'quvchilarga to'lov yoza oladi.
+- To'lov usuli saqlanadi va to'lovlar tarixida hamda chekda ko'rinadi (qo'lda kiritilgan to'lovda bo'sh).
+- AI chekning haqiqiyligini **tekshira olmaydi** - pul tushganini kassir o'zi tekshirishi kerak.
+- `ANTHROPIC_API_KEY` kerak. Xabar matni va chek rasmi Anthropic'ga yuboriladi, o'quvchilar ro'yxati yuborilmaydi.
+
 ## To'lov cheki
 To'lov kiritilganda chek (PDF) **endi avtomatik yuborilmaydi** (vaqt yo'qotmaslik uchun) — faqat talab bo'yicha:
 Mini App'da o'quvchi kartochkasidagi "📜 To'lovlar tarixi"da har bir to'lov qatorida **"🧾"** tugmasi, chatda esa
@@ -493,6 +507,11 @@ guruh nomi, dars vaqti, Face ID'dan aynan qaysi vaqtda o'tgani va fon rangi orqa
 - 🟨 **Sariq** - dars boshlanganidan keyin, lekin 10 daqiqa ichida o'tgan (masalan dars 15:00 bo'lsa,
   15:00-15:10 oralig'ida).
 - 🟥 **Qizil** - 10 daqiqadan ko'p kech qolib o'tgan yoki umuman Face ID'dan o'tmagan (kelmagan).
+- ⬜ **Kulrang** - hisobot paytida dars vaqti hali kelmagan (masalan 20:30 dagi dars).
+
+**Kuniga bitta Face ID yetarli**: o'qituvchining shu filialda bir kunda bir nechta guruhi bo'lsa, birinchi
+kelgan vaqti hamma guruhlariga hisoblanadi (15:00 darsiga 14:55 da o'tgan bo'lsa, 17:00 darsi ham yashil).
+Faqat boshqa filialda o'tgan bo'lsa, "Boshqa filialda o'tgan" deb ko'rsatiladi.
 
 ### Alohida "O'zimni davomat qilish" bo'limi
 

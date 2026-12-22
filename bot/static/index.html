@@ -1739,7 +1739,7 @@ function viewPayHistory(staff) {
   if (!h.length) return '<div class="empty" style="padding:20px 8px">To\'lovlar yo\'q</div>';
   return `<div class="list" style="margin-top:8px">${h.map(p => `<div class="srow-row">
       <div class="who"><div class="name">${money(p.amount)} so'm</div>
-        <div class="meta">${esc(p.month)} · ${esc(p.created_at.slice(0, 16))}</div></div>
+        <div class="meta">${esc(p.month)} · ${esc(p.created_at.slice(0, 16))}${p.method ? ' · ' + esc(p.method) : ''}</div></div>
       ${staff ? `<button class="iconbtn" style="width:40px;height:40px;font-size:16px" data-act="stu-pay-receipt" data-pid="${p.id}">🧾</button>
       <button class="iconbtn" style="width:40px;height:40px;font-size:16px" data-act="stu-pay-cancel" data-pid="${p.id}">🗑</button>` : ''}
     </div>`).join('')}</div>`;

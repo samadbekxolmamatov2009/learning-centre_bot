@@ -16,7 +16,7 @@ async def send_receipt(bot, db, payment_id: int, entered_by_uid=None):
     if not bot:
         return
     row = await db.fetchone(
-        "SELECT p.id, p.amount, p.month, p.created_at, s.first_name, s.last_name, s.grade, s.id AS sid, "
+        "SELECT p.id, p.amount, p.month, p.method, p.created_at, s.first_name, s.last_name, s.grade, s.id AS sid, "
         "g.name AS gname FROM payments p JOIN students s ON s.id=p.student_id "
         "JOIN groups g ON g.id=p.group_id WHERE p.id=?", (payment_id,))
     if not row:
@@ -26,7 +26,8 @@ async def send_receipt(bot, db, payment_id: int, entered_by_uid=None):
         u = await db.fetchone("SELECT full_name FROM users WHERE tg_id=?", (entered_by_uid,))
         entered_name = u["full_name"] if u else "-"
     pdf = receipt_pdf(CENTER_NAME, f"{row['last_name']} {row['first_name']}", row["grade"], row["gname"],
-                      row["amount"], row["month"], str(row["created_at"])[:16], entered_name, row["id"])
+                      row["amount"], row["month"], str(row["created_at"])[:16], entered_name, row["id"],
+                      D.PAY_METHODS.get(row["method"], ""))
     fname = f"chek_{row['last_name']}_{row['month']}.pdf"
     caption = (f"🧾 To'lov cheki: {row['last_name']} {row['first_name']} — "
               f"{int(row['amount']):,}".replace(",", " ") + f" so'm ({row['month']})")

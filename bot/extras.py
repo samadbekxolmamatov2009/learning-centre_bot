@@ -139,7 +139,9 @@ async def cp_student(c: CallbackQuery, db):
         return await c.answer("Bu o'quvchida to'lov yo'q", show_alert=True)
     b = InlineKeyboardBuilder()
     for p in pays:
-        b.button(text=f"{p['month']} | {money(p['amount'])} | {str(p['created_at'])[:16]}",
+        method = D.PAY_METHODS.get(p["method"])
+        b.button(text=f"{p['month']} | {money(p['amount'])} | {str(p['created_at'])[:16]}" +
+                      (f" | {method}" if method else ""),
                  callback_data=f"cp:{p['id']}")
     b.adjust(1)
     await c.message.answer("Qaysi to'lov bekor qilinsin? (oxirgi 10 ta)", reply_markup=b.as_markup())
@@ -368,6 +370,26 @@ async def check_teacher_checkin_reminders(bot: Bot, db):
 DAILY_CHECKIN_PDF_HOUR = 20  # kun oxirida Face ID davomat hisoboti shu soatda (bir marta) yuboriladi
 
 
+def _checkin_color(lesson_time, arrived, now):
+    """Dars vaqti va filialga kelgan vaqtga qarab (rang, yozuv)."""
+    start = None
+    try:
+        hh, mm = map(int, (lesson_time or "").split(":"))
+        start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    except ValueError:
+        pass
+    if arrived is None:
+        if start and now < start + timedelta(minutes=CHECKIN_LATE_AFTER_MIN):
+            return "gray", "Dars vaqti kelmagan"
+        return "red", "Kelmadi"
+    delay = (arrived - start).total_seconds() / 60 if start else 0
+    if delay <= 0:
+        return "green", "O'z vaqtida"
+    if delay <= CHECKIN_LATE_AFTER_MIN:
+        return "yellow", "10 daqiqagacha"
+    return "red", "Kech qoldi"
+
+
 async def send_daily_checkin_pdf(bot: Bot, db):
     """Har kuni soat DAILY_CHECKIN_PDF_HOUR'da (bir marta), har bir filial uchun alohida PDF:
     namuna rasmi yuklangan (Face ID yoqilgan) xodimlarning bugungi Face ID orqali davomati -
@@ -380,41 +402,36 @@ async def send_daily_checkin_pdf(bot: Bot, db):
     today = now.date()
     today_iso = today.isoformat()
     weekday = str(today.isoweekday())
+    # Kuniga bitta Face ID shu filialdagi hamma darslar uchun yetarli, shuning uchun har bir
+    # o'qituvchining filialga birinchi kelgan vaqti olinadi (qaysi guruhdan o'tganidan qat'i nazar).
+    arrivals, anywhere = {}, set()
+    for c in await db.fetchall(
+            "SELECT tc.teacher_id tid, g.branch_id bid, MIN(tc.created_at) first_at FROM teacher_checkins tc "
+            "JOIN groups g ON g.id=tc.group_id WHERE tc.day=? AND tc.status<>'absent' "
+            "GROUP BY tc.teacher_id, g.branch_id", (today_iso,)):
+        arrivals[(c["tid"], c["bid"])] = D.utc_str_to_local(c["first_at"])
+        anywhere.add(c["tid"])
     for br in await db.fetchall("SELECT id, name FROM branches"):
         key = f"dailycheckin-{br['id']}-{today_iso}"
         if await db.fetchone("SELECT 1 FROM notices WHERE key=?", (key,)):
             continue
         rows = await db.fetchall(
-            "SELECT g.name gname, g.lesson_days, g.lesson_time, u.full_name tname, "
-            "tc.status status, tc.created_at created_at "
+            "SELECT g.name gname, g.lesson_days, g.lesson_time, g.teacher_id tid, u.full_name tname "
             "FROM groups g JOIN teachers t ON t.tg_id=g.teacher_id "
             "JOIN users u ON u.tg_id=t.tg_id "
-            "LEFT JOIN teacher_checkins tc ON tc.group_id=g.id AND tc.teacher_id=t.tg_id AND tc.day=? "
-            "WHERE t.ref_photo IS NOT NULL AND g.archived=0 AND g.branch_id=?",
-            (today_iso, br["id"]))
+            "WHERE t.ref_photo IS NOT NULL AND g.archived=0 AND g.branch_id=?", (br["id"],))
         out = []
         for r in rows:
             if not D.lesson_day_ok(r["lesson_days"], today):
                 continue
             lt = D.lesson_time_for_day(r["lesson_days"], r["lesson_time"], weekday)
-            checkin_local = D.utc_str_to_local(r["created_at"]) if r["created_at"] else None
-            time_str = checkin_local.strftime("%H:%M") if checkin_local else None
-            if not r["status"] or r["status"] == "absent":
-                color, label = "red", "❌ Kelmadi"
-            elif r["status"] == "late":
-                color, label = "red", "❌ Kech qoldi"
-            elif lt and checkin_local:
-                try:
-                    hh, mm = map(int, lt.split(":"))
-                    start = checkin_local.replace(hour=hh, minute=mm, second=0, microsecond=0)
-                    delay = (checkin_local - start).total_seconds() / 60
-                except ValueError:
-                    delay = 0
-                color, label = ("green", "✅ O'z vaqtida") if delay <= 0 else ("yellow", "🕒 Dars boshlangandan keyin")
-            else:
-                color, label = "green", "✅ Keldi"
+            arrived = arrivals.get((r["tid"], br["id"]))
+            color, label = _checkin_color(lt, arrived, now)
+            if label == "Kelmadi" and r["tid"] in anywhere:
+                label = "Boshqa filialda o'tgan"
             out.append({"teacher": r["tname"] or "Noma'lum", "group": r["gname"], "lesson_time": lt,
-                       "time": time_str, "color": color, "label": label})
+                       "time": arrived.strftime("%H:%M") if arrived else None, "color": color, "label": label})
+        out.sort(key=lambda x: (x["teacher"], x["lesson_time"] or ""))
         await db.execute("INSERT OR IGNORE INTO notices(key) VALUES(?)", (key,))
         if not out:
             continue
