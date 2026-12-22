@@ -26,6 +26,7 @@ EXAMPLES = ("• Bu oy ahvol qanday?\n"
             "• Kim ketma-ket 3 ta dars qoldirdi?\n"
             "• Bugun qancha pul tushdi?\n"
             "• Noyabrda qaysi o'qituvchi eng ko'p tushum qildi?\n"
+            "• Telefon raqami yozilmagan o'quvchilar kimlar?\n"
             "• Bu oy kimlar ketib qoldi?\n"
             "• Aziza Valiyeva haqida ma'lumot")
 HELP = ("🧠 AI yordamchi yoqildi. Savolingizni oddiy qilib yozing:\n\n" + EXAMPLES +
@@ -44,12 +45,15 @@ solishtirish. "Qanday ketyapmiz", "filial qanday" kabi savollar ham shu.
 - absence_streak: hozir ketma-ket dars qoldirayotgan o'quvchilar. min = nechta dars.
 - absent_list: aniq kun(lar)da darsga kelmagan o'quvchilar. day_from/day_to.
 - salary: o'qituvchilar oyligi va avansi.
+- students: o'quvchilar ro'yxati yoki soni, shart bilan (filter): no_phone = telefon raqami yozilmagan, \
+no_parent = ota-onasi botga ulanmagan, parent = ulangan, frozen = muzlatilgan, registry = reyestr; shartsiz "". \
+Sinf aytilsa grade ("9"). Qaysi guruhda ko'pligi so'ralsa by=group.
 - groups: guruhlar ro'yxati, qaysi guruh/filial/o'qituvchida nechta o'quvchi borligi.
 - movement: oy davomida yangi qo'shilgan va ketgan (o'chirilgan) o'quvchilar.
 - exams: nazorat/test natijalari, by=group/teacher/branch yoki by=student (eng yaxshi/yomon o'quvchilar).
 - teacher_checkins: o'qituvchilarning o'zi darsga kelishi/kechikishi. Aniq kun aytilsa day_from.
 - leads: lidlar (yangi mijozlar), reklama manbalari, konversiya.
-- student: bitta o'quvchi haqida har qanday savol. student ga ismini yoz.
+- student: ismi aytilgan bitta o'quvchi haqida har qanday savol. student ga ismini yoz.
 - action: direktor biror narsani o'zgartirish, o'chirish, kiritish yoki xabar yuborishni so'rayapti.
 - unknown: yuqoridagilarning hech biri javob bermaydi.
 
@@ -83,6 +87,7 @@ _PROPS = {
     "by": {"type": "string", "enum": ["", "group", "branch", "teacher", "student"]},
     "min": {"type": "integer"}, "order": {"type": "string", "enum": ["desc", "asc"]}, "limit": {"type": "integer"},
     "day_from": _STR, "day_to": _STR,
+    "filter": {"type": "string", "enum": list(H.STUDENT_FILTERS)}, "grade": _STR,
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reports"], "properties": {
     "reports": {"type": "array", "items": {"type": "object", "additionalProperties": False,

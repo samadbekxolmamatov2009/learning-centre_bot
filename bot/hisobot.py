@@ -9,7 +9,7 @@ from . import attendance as A, db as D
 from .handlers import money
 from .kassir import find_students, name_score, norm
 
-MAX_ROWS = 60
+MAX_ROWS = 300
 DEFAULT_ROWS = 15
 STREAK_DAYS = 90  # ketma-ket qoldirilgan darslar shuncha kun ichidan qidiriladi
 
@@ -51,6 +51,7 @@ class Query:
         self.min = max(self._int(raw.get("min")), 0)
         n = self._int(raw.get("limit"))
         self.limit = min(n, MAX_ROWS) if n > 0 else MAX_ROWS if n < 0 else DEFAULT_ROWS
+        self.limit_given = n != 0
         self.has_day = bool(raw.get("day_from"))
         self.day_from = self._day(raw.get("day_from")) or D.today_local()
         self.day_to = self._day(raw.get("day_to")) or self.day_from
@@ -142,7 +143,8 @@ class Query:
 
     def cut(self, lines):
         rest = len(lines) - self.limit
-        return lines if rest <= 0 else lines[:self.limit] + [f"… va yana {rest} ta (hammasi kerak bo'lsa: \"hammasini ko'rsat\")"]
+        return lines if rest <= 0 else lines[:self.limit] + [
+            f"… va yana {rest} ta" + (" (hammasi kerak bo'lsa: \"hammasini ko'rsat\")" if self.limit < MAX_ROWS else "")]
 
 
 def _pct(a, b):
@@ -379,6 +381,43 @@ async def salary(db, q):
     return "O'qituvchilar oyligi", q.month, [f"Jami: {money(sum(s for _, s in rows))}", ""] + q.cut(lines)
 
 
+# Shart: (sarlavha, tekshiruv). s["parents"] - botga ulangan ota-onalar soni.
+STUDENT_FILTERS = {
+    "no_phone": ("Telefon raqami yozilmagan o'quvchilar", lambda s: len(re.sub(r"\D", "", s["phone"] or "")) < 7),
+    "no_parent": ("Ota-onasi botga ulanmagan o'quvchilar", lambda s: not s["parents"]),
+    "parent": ("Ota-onasi botga ulangan o'quvchilar", lambda s: s["parents"]),
+    "frozen": ("Muzlatilgan o'quvchilar", lambda s: s["frozen"]),
+    "registry": ("Reyestr o'quvchilari", lambda s: s["is_registry"]),
+    "": ("O'quvchilar ro'yxati", lambda s: True),
+}
+
+
+async def students(db, q):
+    flt = q.raw.get("filter") if q.raw.get("filter") in STUDENT_FILTERS else ""
+    title, ok = STUDENT_FILTERS[flt]
+    grade = re.sub(r"\D", "", str(q.raw.get("grade") or ""))
+    people = await _active_students(db, q)
+    if grade:
+        people = [s for s in people if re.sub(r"\D", "", str(s["grade"])) == grade]
+        q.labels.append(f"🏫 {grade}-sinf")
+    linked = {r["student_id"]: r["n"] for r in await db.fetchall(
+        "SELECT student_id, COUNT(*) AS n FROM parent_links GROUP BY student_id")}
+    found = [s for s in people if ok({**s, "parents": linked.get(s["id"], 0)})]
+    out = [f"Jami: {len(found)} ta" + (f" ({len(people)} o'quvchidan)" if flt else ""), ""]
+    if q.by in ("group", "branch", "teacher"):
+        n = {}
+        for s in found:
+            n[q.bucket(s["group_id"])] = n.get(q.bucket(s["group_id"]), 0) + 1
+        rows = sorted(n.items(), key=lambda x: (x[1] if q.asc else -x[1], x[0]))
+        lines = [f"{i}. {k}: {v} ta" for i, (k, v) in enumerate(rows, 1)]
+    else:
+        if not q.limit_given:  # ro'yxat so'ralgan, qisqartirilmaydi
+            q.limit = MAX_ROWS
+        lines = [f"{i}. {_full(s)} ({s['grade']}-sinf, {s['gname']})" +
+                 (f" · {s['phone']}" if s["phone"] and flt != "no_phone" else "") for i, s in enumerate(found, 1)]
+    return title, "hozirgi holat", out + q.cut(lines)
+
+
 async def groups(db, q):
     students = await _active_students(db, q)
     n = {}
@@ -515,7 +554,7 @@ async def student_card(db, sid):
 
 
 REPORTS = {f.__name__: f for f in (overview, income, payments, debtors, attendance, absence_streak, absent_list,
-                                   salary, groups, movement, exams, teacher_checkins, leads)}
+                                   salary, students, groups, movement, exams, teacher_checkins, leads)}
 
 
 async def run(db, raw):
