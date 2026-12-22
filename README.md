@@ -395,6 +395,19 @@ faqat ism, summa, oy va to'lov usulini ajratib beradi, o'quvchini bot bazadan o'
 - AI chekning haqiqiyligini **tekshira olmaydi** - pul tushganini kassir o'zi tekshirishi kerak.
 - `ANTHROPIC_API_KEY` kerak. Xabar matni va chek rasmi Anthropic'ga yuboriladi, o'quvchilar ro'yxati yuborilmaydi.
 
+## Dars jadvallarini guruh nomidan to'ldirish
+**O'quvchilar → 🗓** tugmasi (admin/direktor) jadvali yo'q guruhlarni bitta ekranda chiqaradi, kun va vaqt guruh nomidan
+oldindan to'ldiriladi: "A1 Toq kunlar 10:00 12:00" → Du Ch Ju 10:00. Toq = Du Ch Ju, juft = Se Pa Sh, birinchi vaqt -
+boshlanishi. Hech narsa tasdiqsiz saqlanmaydi. Nomi va jadvali boshqacha guruhlar alohida ko'rsatiladi va o'zi belgilanmaydi.
+Filial admini faqat o'z filialini ko'radi. Har kuni har xil vaqt bo'lsa, guruhning ⚙️ sozlamasidan kiritiladi.
+
+## Bitta o'quvchi, bir nechta guruh
+Har guruh uchun alohida `students` qatori qoladi (to'lov, davomat, qarz va oylik shunga bog'langan), bitta odamning qatorlari
+`person_id` bilan bog'lanadi (`bot/odam.py`). O'quvchi kartasida **➕ Yana bir guruhga qo'shish**, boshqa guruhlari va ✂️ ajratish bor.
+Eski yozuvlar **O'quvchilar → 🔗 Ikki guruhda o'qiydiganlar** ekranida tasdiqlab bog'lanadi. Panel, statistika va AI yordamchidagi
+umumiy sonda bog'langan o'quvchi bitta sanaladi, guruhlar kesimida har birida ko'rinadi. Ism/sinf/telefon o'zgarsa hamma guruhida
+o'zgaradi, bitta guruhiga ulangan ota-ona hammasidan xabar oladi.
+
 ## AI yordamchi (chatda, faqat direktor)
 **"🧠 AI yordamchi"** tugmasi (yoki `/yordamchi`) bosilgach, savol oddiy gap bilan yoziladi: "qaysi guruhda qarzdor
 ko'p?", "kim ketma-ket 3 ta dars qoldirdi?", "bugun qancha pul tushdi?". Davomini ham so'rash mumkin: "o'tgan oychi?".
@@ -404,6 +417,7 @@ ko'p?", "kim ketma-ket 3 ta dars qoldirdi?", "bugun qancha pul tushdi?". Davomin
 - Hech narsani o'zgartira olmaydi, faqat o'qiydi.
 - "Nimalarni so'rasam bo'ladi?" deb yozilsa, hamma imkoniyatlari ro'yxati chiqadi (pul, davomat, o'quvchilar, jadval, lidlar...).
 - "Bazada nimalarni tekshirishim kerak?": takror o'quvchi, ortiqcha to'lov, telefoni/jadvali/filiali yo'qlar.
+  Bittasini alohida ham so'rash mumkin ("jadvali yo'q guruhlar"), takrorlar faqat bitta guruh ichida qidiriladi.
 - "Taxminiy qarz" faqat taxmin: bazada oylik narx saqlanmaydi, o'quvchining oxirgi yoki guruhidagi o'rtacha to'lovi olinadi.
 - Anthropic'ga savol matni (oldingi savol bilan) va filial nomlari yuboriladi, o'quvchilar ro'yxati va hisobotlar yuborilmaydi.
 - Yangi hisobot qo'shish: `hisobot.py` da funksiya yozib, `REPORTS` ga va `yordamchi.py` dagi `PROMPT` ga qo'shiladi.

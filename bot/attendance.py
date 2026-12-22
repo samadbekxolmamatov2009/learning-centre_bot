@@ -144,7 +144,7 @@ async def save_attendance(db, bot: Bot | None, uid: int, gid: int, day: date, st
 
     if bot is not None and notify_students:
         for sid, name, st in notify_students:
-            parents = await db.fetchall("SELECT parent_tg_id FROM parent_links WHERE student_id=?", (sid,))
+            parents = await D.parents_of(db, sid)
             if not parents:
                 continue
             icon, label = STATUSES[st][0], STATUSES[st][1]

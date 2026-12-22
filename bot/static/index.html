@@ -643,8 +643,84 @@ function goStuDetail(student) {
   S.stu.payHistOpen = false; S.stu.payHistory = null; S.stu.toast = '';
   S.stu.parentOpen = false; S.stu.parentLink = null; S.stu.parentCopied = false;
   S.stu.examHistOpen = false; S.stu.examHistory = null;
+  S.stu.others = null; S.stu.enrollOpen = false;
   S.stu.view = 'detail';
   render();
+  loadOthers();
+}
+/* ---------- bitta o'quvchi, bir nechta guruh ---------- */
+async function loadOthers() {
+  const sid = S.stu.detail.id;
+  try {
+    const d = await api(`/api/students/${sid}/groups`);
+    if (S.stu.detail && S.stu.detail.id === sid) { S.stu.others = d.others; if (S.view === 'stu' && S.stu.view === 'detail') render(); }
+  } catch (e) {}
+}
+function viewOthers(staff) {
+  const o = S.stu.others || [];
+  if (!o.length) return '';
+  return `<div class="sec">📚 Boshqa guruhlari</div><div class="list">${o.map(x => `<div class="srow-row" ${x.student ? `data-act="stu-other" data-id="${x.id}"` : ''}>
+      <div class="who"><div class="name">${esc(x.group_name)}</div><div class="meta">${esc(x.teacher)}</div></div>
+      ${x.student ? payBadge(x.student) + '<span class="sub">▸</span>' : ''}</div>`).join('')}</div>
+    <div class="sub" style="margin-top:6px">To'lov va davomat har guruhda alohida. Ism, sinf va telefon hammasida birga o'zgaradi.</div>
+    ${staff ? `<button class="abtn" style="width:100%;margin-top:8px" data-act="stu-unlink" ${S.busy ? 'disabled' : ''}>✂️ Bu boshqa odam: ajratish</button>` : ''}`;
+}
+async function sendEnroll() {
+  const gid = document.getElementById('enrollSel').value, s = S.stu.detail;
+  if (!gid) return alert('Guruhni tanlang.');
+  S.busy = true; render();
+  try {
+    await api(`/api/students/${s.id}/enroll`, {method:'POST', body: JSON.stringify({group: +gid})});
+    haptic('medium');
+    S.stu.enrollOpen = false; S.stu.toast = `✅ ${groupName(+gid)} guruhiga ham qo'shildi.`;
+    const g = S.stu.groups.find(x => x.id === +gid); if (g) g.students++;
+    await loadOthers();
+  } catch (e) { alert(e.message); }
+  S.busy = false; render();
+}
+async function unlinkStudent() {
+  const s = S.stu.detail;
+  const msg = `${s.last} ${s.first} (${s.group_name || groupName(s.group)}) boshqa guruhlaridagi yozuvidan ajratilsinmi? Hech narsa o'chmaydi, faqat alohida odam bo'lib hisoblanadi.`;
+  const ok = tg && tg.showConfirm ? await new Promise(r => tg.showConfirm(msg, r)) : confirm(msg);
+  if (!ok) return;
+  S.busy = true; render();
+  try { await api(`/api/students/${s.id}/unlink`, {method:'POST'}); haptic('medium'); S.stu.others = []; }
+  catch (e) { alert(e.message); }
+  S.busy = false; render();
+}
+async function openPersons() {
+  $app.innerHTML = '<div class="spin"></div>';
+  try {
+    S.stu.persons = (await api('/api/persons')).clusters;
+    S.view = 'stu'; S.stu.view = 'persons'; render(); window.scrollTo(0, 0);
+  } catch (e) { alert(e.message); S.stu.view = 'groups'; render(); }
+}
+const perOn = c => c.rows.filter(r => r.on).length;
+function viewPersons() {
+  const cs = S.stu.persons, n = cs.filter(c => perOn(c) > 1).length;
+  return `<div class="top"><button class="back" data-act="sch-back">‹</button><h1>🔗 Ikki guruhda o'qiydiganlar</h1></div>
+    <div class="notice">Ismi bir xil, lekin turli guruhlarda alohida yozilgan o'quvchilar. <b>Bitta odam</b> bo'lsa belgilang: umumiy sonda bitta
+      sanaladi, kartasida hamma guruhi ko'rinadi. To'lov, davomat va oyliklar o'zgarmaydi. Telefoni ham bir xillari oldindan belgilangan.</div>
+    ${cs.map((c, i) => `<div class="gbox">${c.rows.map(r => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;cursor:pointer" data-act="per-tog" data-i="${i}" data-id="${r.id}">
+        <span style="font-size:18px">${r.on ? '✅' : '⬜'}</span><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(r.name)}</div>
+        <div class="sub">📚 ${esc(r.group)} · ${esc(r.grade)}-sinf · ${r.phone ? '📞 ' + esc(r.phone) : "telefoni yo'q"}</div></div></div>`).join('')}
+      ${c.clash ? `<div class="sub">⚠️ Bitta guruhda ikki marta yozilgan. Birini tanlang yoki avval ortiqchasini o'chiring.</div>` : ''}</div>`).join('')}
+    ${cs.length ? `<div style="position:sticky;bottom:0;padding:10px 0 14px;background:var(--bg)">
+      <button class="primary" style="width:100%" data-act="per-save" ${S.busy || !n ? 'disabled' : ''}>${n ? `✅ Bog'lash: ${n} ta o'quvchi` : "Kamida ikkitasini belgilang"}</button></div>`
+      : '<div class="empty">Bog\'lanmagan bir xil ismlar yo\'q 👍</div>'}`;
+}
+async function savePersons() {
+  const links = S.stu.persons.filter(c => perOn(c) > 1).map(c => c.rows.filter(r => r.on).map(r => r.id));
+  if (!links.length) return;
+  S.busy = true; render();
+  try {
+    const r = await api('/api/persons/link', {method:'POST', body: JSON.stringify({links})});
+    haptic('medium'); S.busy = false;
+    await openPersons();
+    alert(`${r.linked} ta o'quvchi bog'landi.`);
+    return;
+  } catch (e) { alert(e.message); }
+  S.busy = false; render();
 }
 async function toggleParentLink() {
   S.stu.parentOpen = !S.stu.parentOpen; S.stu.parentCopied = false;
@@ -1640,7 +1716,10 @@ function viewStuGroups() {
     ${staff ? `<button class="iconbtn" style="width:40px;height:40px;font-size:16px;flex:none" data-act="stu-gedit" data-id="${g.id}">⚙️</button>` : '<span class="sub">▸</span>'}</div>`).join('');
   const addGroup = staff ? `<button class="gcard" data-act="stu-gform" style="border:1.5px dashed var(--line);background:transparent">
     <div class="t">➕ Yangi guruh</div></button>` : '';
-  return header + `<div class="cards">${cards}${addGroup}</div>` + (groups.length ? '' : (staff ? '' : '<div class="empty">Sizda guruh yo\'q</div>'));
+  const noSched = staff ? groups.filter(g => !g.lesson_days || !g.lesson_time).length : 0;
+  const sched = staff && groups.length ? `<button class="abtn" style="width:100%;margin:10px 0" data-act="sch-open">🗓 ${noSched ? `${noSched} ta guruhda dars jadvali yo'q: to'ldirish` : 'Dars jadvallarini tekshirish'}</button>
+    <button class="abtn" style="width:100%;margin:0 0 10px" data-act="per-open">🔗 Ikki guruhda o'qiydiganlar</button>` : '';
+  return header + sched + `<div class="cards">${cards}${addGroup}</div>` + (groups.length ? '' : (staff ? '' : '<div class="empty">Sizda guruh yo\'q</div>'));
 }
 
 function leadStuRow(l) {
@@ -1721,6 +1800,11 @@ function viewStuDetail() {
           <option value="">— guruh —</option>${otherGroups.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
         <button class="primary" style="flex:none" data-act="stu-move-send" ${S.busy ? 'disabled' : ''}>Ko'chir</button></div>` : ''}
     </div>
+    ${viewOthers(staff)}
+    ${staff ? `<button class="abtn" style="width:100%;margin-top:10px" data-act="stu-enroll-toggle">➕ Yana bir guruhga qo'shish</button>
+      ${st.enrollOpen ? `<div class="inline-form"><select class="input" id="enrollSel"><option value="">— guruh —</option>${
+        otherGroups.filter(g => !(st.others || []).some(x => x.group_name === g.name)).map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select>
+        <button class="primary" style="flex:none" data-act="stu-enroll-send" ${S.busy ? 'disabled' : ''}>Qo'sh</button></div>` : ''}` : ''}
     <button class="abtn" style="width:100%;margin-top:10px" data-act="stu-parent-toggle">👪 Ota-onaga havola</button>
     ${st.parentOpen ? viewParentLink() : ''}
     <button class="abtn" style="width:100%;margin-top:10px" data-act="stu-hist-toggle">📜 To'lovlar tarixi ${st.payHistOpen ? '▴' : '▾'}</button>
@@ -2044,6 +2128,68 @@ async function saveGroupEdit() {
     haptic('medium');
     const d = await api('/api/groups'); S.stu.groups = d.groups; S.stu.teachers = d.teachers || []; S.stu.branches = d.branches || [];
     S.stu.view = 'groups';
+  } catch (e) { alert(e.message); }
+  S.busy = false; render();
+}
+/* ---------- jadvallarni guruh nomidan to'ldirish ---------- */
+const schFull = i => i.days.length > 0 && !!i.time;
+async function openSchedule() {
+  $app.innerHTML = '<div class="spin"></div>';
+  try {
+    const d = await api('/api/schedule-suggest');
+    const prep = (x, on) => { const i = {...x, days: x.days ? x.days.split(',') : []}; i.on = on && schFull(i); return i; };
+    S.stu.sched = {missing: d.missing.map(x => prep(x, true)), differ: d.differ.map(x => prep(x, false))};
+    S.view = 'stu'; S.stu.view = 'sched'; render(); window.scrollTo(0, 0);
+  } catch (e) { alert(e.message); S.stu.view = 'groups'; render(); }
+}
+const schAll = () => [...S.stu.sched.missing, ...S.stu.sched.differ];
+const schItem = id => schAll().find(i => i.id === id);
+const schBtn = () => { const n = schAll().filter(i => i.on).length; return n ? `✅ Saqlash: ${n} ta guruh` : 'Guruh belgilanmagan'; };
+const schLabel = i => i.on ? '✅ Saqlanadi (bekor qilish uchun bosing)' : schFull(i) ? '⬜ Belgilash' : '⚠️ Kun va vaqtni kiriting';
+// Vaqt tanlanayotganda ekran qayta chizilmaydi: iPhone'da vaqt g'ildiragi yopilib qolardi.
+function schRefresh(i) {
+  const b = document.getElementById(`sch_b_${i.id}`), s = document.getElementById('schSave');
+  if (b) { b.textContent = schLabel(i); b.closest('.gbox').style.opacity = i.on ? '' : '.75'; }
+  if (s) { s.textContent = schBtn(); s.disabled = S.busy || !schAll().some(x => x.on); }
+}
+function schRow(i) {
+  const set = d => i.days.join(',') === d;
+  const now = i.now_days && i.now_time ? `Hozir: ${WD_SHORT.filter(([n]) => i.now_days.split(',').includes(n)).map(x => x[1]).join(' ')} ${i.now_time}` : '';
+  return `<div class="gbox" style="${i.on ? '' : 'opacity:.75'}"><div class="hd">${esc(i.name)}<span>${esc(i.teacher)}</span></div>
+    ${now ? `<div class="sub" style="margin-top:2px">${esc(now)}</div>` : ''}
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
+      <button class="dchip ${set('1,3,5') ? 'on' : ''}" style="border:1px solid var(--line)" data-act="sch-set" data-id="${i.id}" data-d="1,3,5">Toq</button>
+      <button class="dchip ${set('2,4,6') ? 'on' : ''}" style="border:1px solid var(--line)" data-act="sch-set" data-id="${i.id}" data-d="2,4,6">Juft</button></div>
+    <div style="display:flex;gap:4px;margin-top:8px">${WD_SHORT.map(([n, l]) =>
+      `<button class="dchip ${i.days.includes(n) ? 'on' : ''}" style="flex:1;padding:8px 0;border:1px solid var(--line)" data-act="sch-day" data-id="${i.id}" data-d="${n}">${l}</button>`).join('')}</div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px"><span class="sub">⏰ Boshlanishi</span>
+      <input class="input" style="flex:1" type="time" id="sch_t_${i.id}" data-sch="${i.id}" value="${esc(i.time)}"></div>
+    <button class="abtn" style="width:100%;margin-top:8px" data-act="sch-on" data-id="${i.id}" id="sch_b_${i.id}">${schLabel(i)}</button></div>`;
+}
+function viewSchedule() {
+  const s = S.stu.sched;
+  return `<div class="top"><button class="back" data-act="sch-back">‹</button><h1>🗓 Dars jadvallari</h1></div>
+    <div class="notice">Kun va vaqt guruh nomidan olindi, saqlashdan oldin tekshiring. Jadval saqlangach, o'qituvchi davomatni faqat
+      <b>dars kuni, dars boshlanganidan keyin 3 soat ichida</b> ola oladi, unga eslatmalar ham bora boshlaydi.</div>
+    ${s.missing.length ? `<div class="sec"><b>Jadvali yo'q</b> <span class="sub">(${s.missing.length} ta)</span></div>${s.missing.map(schRow).join('')}` : ''}
+    ${s.differ.length ? `<div class="sec"><b>Nomi va jadvali boshqacha</b> <span class="sub">(${s.differ.length} ta)</span></div>
+      <div class="sub" style="margin-bottom:8px">Pastda nomidagi vaqt turibdi. To'g'risi shu bo'lsa belgilang, aks holda tegmang.</div>${s.differ.map(schRow).join('')}` : ''}
+    ${s.missing.length + s.differ.length ? `<div style="position:sticky;bottom:0;padding:10px 0 14px;background:var(--bg)">
+      <button class="primary" style="width:100%" id="schSave" data-act="sch-save" ${S.busy || !schAll().some(i => i.on) ? 'disabled' : ''}>${schBtn()}</button></div>`
+      : '<div class="empty">Hamma guruhda jadval bor 👍</div>'}`;
+}
+async function saveSchedule() {
+  const items = schAll().filter(i => i.on).map(i => ({id: i.id, days: i.days.join(','), time: i.time}));
+  if (!items.length) return;
+  S.busy = true; render();
+  try {
+    const r = await api('/api/schedule-bulk', {method:'POST', body: JSON.stringify({items})});
+    haptic('medium');
+    S.stu.groups = [];
+    S.busy = false;
+    await loadStudentsTab();
+    alert(`${r.saved} ta guruh jadvali saqlandi.`);
+    return;
   } catch (e) { alert(e.message); }
   S.busy = false; render();
 }
@@ -2494,7 +2640,7 @@ function tabs() {
   return `<div class="tabs">${first}${myGroupsTab}
     <button class="${S.tab === 'stu' ? 'on' : ''}" data-act="tab" data-tab="stu"><span>👥</span>O'quvchilar</button>${certTab}${salTab}${selfciTab}${leadsTab}${hrTab}</div>`;
 }
-const STU_VIEWS = {groups: viewStuGroups, list: viewStuList, form: viewStuForm, detail: viewStuDetail, gform: viewStuGroupForm, gedit: viewGroupEdit};
+const STU_VIEWS = {groups: viewStuGroups, list: viewStuList, form: viewStuForm, detail: viewStuDetail, gform: viewStuGroupForm, gedit: viewGroupEdit, sched: viewSchedule, persons: viewPersons};
 function render() {
   const staff = S.me.role !== 'teacher';
   let html = '';
@@ -2545,7 +2691,7 @@ if (tg && tg.BackButton) tg.BackButton.onClick(() => {
 function backToGroups() { S.tab = S.view = S.att.fromTab || 'groups'; render(); }
 function stuBack() {
   const v = S.stu.view;
-  if (v === 'list' || v === 'gform' || v === 'gedit') S.stu.view = 'groups';
+  if (v === 'list' || v === 'gform' || v === 'gedit' || v === 'sched' || v === 'persons') S.stu.view = 'groups';
   else if (v === 'form') S.stu.view = S.stu.formBack;
   else if (v === 'detail') S.stu.view = S.stu.detailBack;
   render();
@@ -2640,6 +2786,20 @@ document.addEventListener('click', e => {
   else if (act === 'stu-gform') { S.stu.gform = {name:'', teacher:'', branch:''}; S.stu.toast = ''; S.stu.view = 'gform'; render(); }
   else if (act === 'stu-gform-back') { S.stu.view = 'groups'; render(); }
   else if (act === 'stu-gform-save') saveGroup();
+  else if (act === 'per-open') openPersons();
+  else if (act === 'per-tog') { const r = S.stu.persons[+t.dataset.i].rows.find(x => x.id === id); r.on = !r.on; render(); }
+  else if (act === 'per-save') savePersons();
+  else if (act === 'stu-other') { const o = S.stu.others.find(x => x.id === id); if (o && o.student) goStuDetail(o.student); }
+  else if (act === 'stu-enroll-toggle') { S.stu.enrollOpen = !S.stu.enrollOpen; render(); }
+  else if (act === 'stu-enroll-send') sendEnroll();
+  else if (act === 'stu-unlink') unlinkStudent();
+  else if (act === 'sch-open') openSchedule();
+  else if (act === 'sch-back') { S.stu.view = 'groups'; render(); }
+  else if (act === 'sch-save') saveSchedule();
+  else if (act === 'sch-on') { const i = schItem(id); if (schFull(i)) { i.on = !i.on; render(); } }
+  else if (act === 'sch-set') { const i = schItem(id); i.days = t.dataset.d.split(','); i.on = schFull(i); render(); }
+  else if (act === 'sch-day') { const i = schItem(id), d = t.dataset.d;
+    i.days = i.days.includes(d) ? i.days.filter(x => x !== d) : [...i.days, d].sort(); i.on = schFull(i); render(); }
   else if (act === 'stu-gedit') openGroupEdit(id);
   else if (act === 'stu-gedit-back') { S.stu.view = 'groups'; render(); }
   else if (act === 'stu-gedit-save') saveGroupEdit();
@@ -2776,7 +2936,8 @@ document.addEventListener('click', e => {
   else if (act === 'lead-stats-back') { S.leads.view = 'list'; render(); }
 });
 document.addEventListener('change', e => {
-  if (e.target.dataset && e.target.dataset.act === 'pick' && e.target.value) openGroup(S.att.group.id, e.target.value, S.att.single);
+  if (e.target.dataset && e.target.dataset.sch) { const i = schItem(Number(e.target.dataset.sch)); i.time = e.target.value; i.on = schFull(i); schRefresh(i); }
+  else if (e.target.dataset && e.target.dataset.act === 'pick' && e.target.value) openGroup(S.att.group.id, e.target.value, S.att.single);
   else if (e.target.dataset && e.target.dataset.examGrade) { S.exam.grades[Number(e.target.dataset.examGrade)] = e.target.value; }
   else if (e.target.id === 't_ptype') {
     const f = S.hr.tform;
@@ -2804,6 +2965,7 @@ document.addEventListener('change', e => {
   else if (e.target.id === 'sci_branch') { S.sci.branchId = e.target.value ? Number(e.target.value) : null; render(); }
 });
 document.addEventListener('input', e => {
+  if (e.target.dataset && e.target.dataset.sch) { const i = schItem(Number(e.target.dataset.sch)); i.time = e.target.value; i.on = schFull(i); schRefresh(i); return; }
   if (e.target.dataset && e.target.dataset.examScore) { S.exam.scores[Number(e.target.dataset.examScore)] = e.target.value; return; }
   if (e.target.id === 'q') { S.q = e.target.value; render(); }
   else if (e.target.id === 'stuq') {

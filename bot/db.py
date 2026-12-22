@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS students(
     created_by_name TEXT NOT NULL DEFAULT '', created_by_role TEXT NOT NULL DEFAULT '',
     archived_by_name TEXT NOT NULL DEFAULT '', archived_by_role TEXT NOT NULL DEFAULT '',
     archived_at TEXT NOT NULL DEFAULT '',
-    group_id INTEGER NOT NULL REFERENCES groups(id));
+    group_id INTEGER NOT NULL REFERENCES groups(id), person_id INTEGER);
 CREATE TABLE IF NOT EXISTS payments(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id INTEGER NOT NULL,
@@ -224,6 +224,9 @@ class Database:
         for col in ("archived", "has_189", "frozen"):
             if col not in cols:
                 await self.execute(f"ALTER TABLE students ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+        if "person_id" not in cols:  # bir nechta guruhda o'qiydigan bitta odam (odam.py)
+            await self.execute("ALTER TABLE students ADD COLUMN person_id INTEGER")
+        await self.execute("CREATE INDEX IF NOT EXISTS idx_students_person ON students(person_id)")
         if "joined_at" not in cols:
             await self.execute("ALTER TABLE students ADD COLUMN joined_at TEXT NOT NULL DEFAULT ''")
         trow = await self.fetchone("SELECT sql FROM sqlite_master WHERE type='table' AND name='teachers'")
@@ -633,15 +636,29 @@ async def branch_staff_tg_ids(db, branch_id):
     return [r["tg_id"] for r in rows]
 
 
+# Ota-ona bolaning istalgan guruhidagi qatoriga ulangan bo'lishi mumkin (odam.py); s - students taxallusi.
+PARENT_COUNT_SQL = ("(SELECT COUNT(DISTINCT pl.parent_tg_id) FROM parent_links pl JOIN students px ON px.id=pl.student_id "
+                    "WHERE COALESCE(px.person_id,px.id)=COALESCE(s.person_id,s.id)) AS parent_count")
+
+
+async def parents_of(db, sid):
+    """Shu bolaga (istalgan guruhi orqali) ulangan ota-onalar."""
+    return await db.fetchall(
+        "SELECT DISTINCT pl.parent_tg_id FROM parent_links pl JOIN students x ON x.id=pl.student_id "
+        "WHERE COALESCE(x.person_id,x.id)=(SELECT COALESCE(person_id,id) FROM students WHERE id=?) "
+        "AND NOT EXISTS(SELECT 1 FROM parent_blocks b WHERE b.parent_tg_id=pl.parent_tg_id AND b.student_id=?)",
+        (sid, sid))
+
+
 async def group_students(db, group_id, month=None):
     """Guruh o'quvchilari; paid = shu oyda to'lov kiritilganmi (summasi qanday bo'lishidan qat'iy nazar).
     Reyestr o'quvchilari (davlat to'laydi) hech qachon qarzdor emas, shuning uchun paid=1.
     Muzlatilgan (tanaffusga chiqqan) o'quvchilar ham hech qachon qarzdor hisoblanmaydi."""
     month = month or current_month()
-    return await fetchall(db, """
+    return await fetchall(db, f"""
         SELECT s.*, COALESCE(SUM(p.amount),0) AS paid_sum,
                (COUNT(p.id) > 0 OR s.is_registry = 1 OR s.frozen = 1) AS paid,
-               (SELECT COUNT(*) FROM parent_links pl WHERE pl.student_id = s.id) AS parent_count
+               {PARENT_COUNT_SQL}
         FROM students s LEFT JOIN payments p
              ON p.student_id=s.id AND p.month=?
         WHERE s.group_id=? AND s.hidden=0 GROUP BY s.id ORDER BY s.last_name, s.first_name
