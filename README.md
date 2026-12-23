@@ -414,7 +414,11 @@ ko'p?", "kim ketma-ket 3 ta dars qoldirdi?", "bugun qancha pul tushdi?". Davomin
 - AI faqat savolni tushunib, hisobot va parametrlarni (oy, filial, guruh...) tanlaydi. **Raqamlarni bot bazadan
   hisoblaydi** (`bot/hisobot.py`), ta'riflari Paneldagi bilan bir xil.
 - Javob tepasida qaysi hisobot, oy va filial/guruh olingani yoziladi: AI savolni noto'g'ri tushunsa, shundan ko'rinadi.
-- Hech narsani o'zgartira olmaydi, faqat o'qiydi.
+- Bazani o'zgartira olmaydi, faqat o'qiydi.
+- **📢 Xodimlarga xabar** (`bot/xabar.py`): "Hamma ustozlarga yoz: ertaga 10:00 da yig'ilish", "Nodiraga yoz...", "bugun davomat
+  olmaganlarga eslat". Avval xabar ko'rinishi va kimga borishi ko'rsatiladi, **faqat ✅ Yuborish bosilgach ketadi**. Xodimga qizil
+  hoshiya va animatsiya bilan keladi, chat tepasiga qadaladi, "✅ O'qidim" bosilguncha turadi. Direktor kim o'qiganini jonli ko'radi;
+  1 soatda o'qimaganlarga bir marta avtomatik eslatiladi (08:00-21:00). O'quvchi va ota-onalarga bu yo'l bilan yuborilmaydi.
 - "Nimalarni so'rasam bo'ladi?" deb yozilsa, hamma imkoniyatlari ro'yxati chiqadi (pul, davomat, o'quvchilar, jadval, lidlar...).
 - "Bazada nimalarni tekshirishim kerak?": takror o'quvchi, ortiqcha to'lov, telefoni/jadvali/filiali yo'qlar.
   Bittasini alohida ham so'rash mumkin ("jadvali yo'q guruhlar"), takrorlar faqat bitta guruh ichida qidiriladi.

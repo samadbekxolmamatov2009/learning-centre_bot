@@ -1,7 +1,7 @@
 """🧠 AI yordamchi (faqat direktor): savolni oddiy gap bilan yozasiz, bot bazadan javob beradi.
 Claude faqat savolni qaysi hisobot va qaysi parametrlar ekaniga aylantiradi. Raqamlarni hisobot.py
 bazadan o'zi hisoblaydi, shuning uchun AI summa to'qiy olmaydi. O'quvchilar ro'yxati va raqamlar
-tashqariga yuborilmaydi. Hech narsani o'zgartira olmaydi, faqat o'qiydi."""
+tashqariga yuborilmaydi. Bazani o'zgartira olmaydi; xodimlarga xabarni direktor tasdiqlagach yuboradi (xabar.py)."""
 import json
 import logging
 
@@ -12,12 +12,13 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from . import ai, db as D, hisobot as H
+from . import ai, db as D, hisobot as H, xabar as X
 from .config import ANTHROPIC_API_KEY
 from .handlers import DIRECTOR
 
 log = logging.getLogger(__name__)
 router = Router()
+router.include_router(X.router)
 
 MAX_REPORTS = 3
 EXAMPLES = ("• Bu oy ahvol qanday?\n"
@@ -31,10 +32,11 @@ EXAMPLES = ("• Bu oy ahvol qanday?\n"
             "• Ertaga qanday darslar bor?\n"
             "• Bitta guruhda ikki marta yozilgan o'quvchilar bormi?\n"
             "• Bazada nimalarni tekshirishim kerak?\n"
+            "• Hamma ustozlarga yoz: ertaga 10:00 da yig'ilish\n"
             "• Aziza Valiyeva haqida ma'lumot\n"
             "• Nimalarni so'rasam bo'ladi?")
 HELP = ("🧠 AI yordamchi yoqildi. Savolingizni oddiy qilib yozing:\n\n" + EXAMPLES +
-        "\n\nRaqamlar bazadan olinadi, AI ularni o'zi yozmaydi. Yordamchi hech narsani o'zgartirmaydi.\n\nTugatish: /cancel")
+        "\n\nRaqamlar bazadan olinadi, AI ularni o'zi yozmaydi. Xabarlar faqat siz tasdiqlagach yuboriladi.\n\nTugatish: /cancel")
 
 CAPS = ("🧠 Mana bular haqida so'rashingiz mumkin:\n\n"
         "💰 Pul: umumiy ahvol, tushum, bugun/kecha kim to'ladi, qarzdorlar va taxminiy qarz, kim kam yoki ko'p "
@@ -46,7 +48,9 @@ CAPS = ("🧠 Mana bular haqida so'rashingiz mumkin:\n\n"
         "🏫 Markaz: guruh yoki o'qituvchi haqida, dars jadvali, filial va ustozlarni solishtirish, "
         "oxirgi 6 oy dinamikasi, xodimlar\n\n"
         "🧲 Lidlar: statistika, kimga qo'ng'iroq qilish kerak, kim sinov darsiga keladi\n\n"
-        "🔍 \"Bazada nimalarni tekshirishim kerak?\": takror o'quvchi, ortiqcha to'lov, to'ldirilmagan joylar")
+        "🔍 \"Bazada nimalarni tekshirishim kerak?\": takror o'quvchi, ortiqcha to'lov, to'ldirilmagan joylar\n\n"
+        "📢 Xodimlarga xabar: \"Hamma ustozlarga yoz: ertaga 10:00 da yig'ilish\", \"Nodiraga yoz: ...\", "
+        "\"bugun davomat olmaganlarga eslat\". Avval sizga ko'rsataman, tasdiqlasangiz yuboraman")
 
 PROMPT = """O'zbekistondagi o'quv markazi direktori botga savol yozdi. Savolga javob beradigan hisobotlarni tanla \
 (odatda bitta, ko'pi bilan {n} ta). O'zing javob yozma. Bugun: {today} ({weekday}). Filiallar: {branches}.
@@ -91,7 +95,15 @@ o'quvchining to'lovi, no_teacher = o'qituvchisiz guruh, no_branch = filialsiz gu
 empty_group = o'quvchisiz guruh, no_location = joylashuvsiz filial, no_face = Face ID rasmi yo'q o'qituvchi.
 - help: yordamchi nimalarni bilishi, qanday savol berish mumkinligi.
 - student: ismi aytilgan bitta o'quvchi haqida har qanday savol. student ga ismini yoz.
-- action: direktor biror narsani o'zgartirish, o'chirish, kiritish yoki xabar yuborishni so'rayapti.
+- message: xodimlarga (o'qituvchi/ustoz, admin) bot orqali xabar yuborish, eslatish, yozib qo'yish. Bunday qila olishing \
+so'ralganda ham shu (text=""). Kimga (to): teachers = o'qituvchilar, admins = adminlar, staff = ikkalasi, \
+no_attendance = bugun davomat olmagan ustozlar, no_face = Face ID rasmi yo'q ustozlar. Ismi aytilganlar teacher ga \
+(bir nechtasi vergul bilan), filial yoki guruh ustozlari bo'lsa branch/group. "Hammasiga" = hammasi bo'sh. \
+Kimga ekani bu shartlarga tushmasa (masalan "kechikadiganlarga"), unknown tanla. text: direktor aytgan gapning o'zi, \
+xodimga qaratib, xushmuomala va imlosi to'g'ri; o'zingdan sana, vaqt, sabab yoki va'da qo'shma, salomlashish va imzo \
+yozma. Matn aytilmagan bo'lsa text="", lekin no_attendance/no_face uchun mos qisqa eslatma yozsa bo'ladi. \
+Bitta xabar uchun bitta message; oldingi savol message bo'lsa va endi matn yoki tuzatish aytilsa, o'sha qabul qiluvchilar bilan davom et.
+- action: direktor biror narsani o'zgartirish, o'chirish, kiritish yoki o'quvchi/ota-onaga xabar yuborishni so'rayapti.
 - unknown: yuqoridagilarning hech biri javob bermaydi.
 
 Parametrlar (aytilmagan bo'lsa "" yoki 0):
@@ -119,7 +131,7 @@ parametrlarni saqlab, faqat aytilganini o'zgartir. Mustaqil savol bo'lsa, olding
 
 _STR = {"type": "string"}
 _PROPS = {
-    "report": {"type": "string", "enum": [*H.REPORTS, "student", "help", "action", "unknown"]},
+    "report": {"type": "string", "enum": [*H.REPORTS, "student", "message", "help", "action", "unknown"]},
     "month": _STR, "branch": _STR, "group": _STR, "teacher": _STR, "student": _STR,
     "by": {"type": "string", "enum": ["", "group", "branch", "teacher", "student"]},
     "min": {"type": "integer"}, "order": {"type": "string", "enum": ["desc", "asc"]}, "limit": {"type": "integer"},
@@ -127,6 +139,7 @@ _PROPS = {
     "filter": {"type": "string", "enum": list(H.STUDENT_FILTERS)}, "grade": _STR,
     "check": {"type": "string", "enum": ["", *H.CHECKS]},
     "amount_min": {"type": "integer"}, "amount_max": {"type": "integer"},
+    "to": {"type": "string", "enum": ["", *X.AUDIENCE]}, "text": _STR,
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["reports"], "properties": {
     "reports": {"type": "array", "items": {"type": "object", "additionalProperties": False,
@@ -168,7 +181,7 @@ async def yo_start(m: Message, state: FSMContext):
 async def _answer(db, raw):
     """Bitta hisobot -> (matn, o'quvchilar tugmasi)."""
     if raw["report"] == "action":
-        return ("Men faqat ma'lumot beraman, hech narsani o'zgartira olmayman. Buni ilovada yoki menyudagi "
+        return ("Men faqat ma'lumot beraman va xodimlarga xabar yuboraman, bazani o'zgartira olmayman. Buni ilovada yoki menyudagi "
                 "tugmalar orqali qiling (to'lov uchun: 🤖 AI kassir)."), []
     if raw["report"] == "help":
         return CAPS, []
@@ -197,8 +210,20 @@ async def yo_ask(m: Message, db, state: FSMContext):
         return await wait.edit_text(f"⚠️ {e}")
     reports = res["reports"][:MAX_REPORTS]
     first = True
+    if any(r["report"] == "message" for r in reports):
+        await X.drop_drafts(db, m.from_user.id)
     try:
         for raw in reports:
+            if raw["report"] == "message":
+                if first:
+                    await wait.edit_text("📢 Xabar tayyorlayapman...")
+                    first = False
+                try:
+                    me = await db.fetchone("SELECT full_name FROM users WHERE tg_id=?", (m.from_user.id,))
+                    await X.draft(m, db, raw, me["full_name"])
+                except H.ReportError as e:
+                    await m.answer(f"⚠️ {e}.")
+                continue
             text, people = await _answer(db, raw)
             b = InlineKeyboardBuilder()
             for s in people:

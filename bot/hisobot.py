@@ -571,7 +571,8 @@ async def schedule(db, q):
     return "Darslar", _days_label(q), lines
 
 
-async def no_attendance(db, q):
+async def missed_lessons(db, q):
+    """Boshlangan, lekin davomat olinmagan darslar: [(kun, vaqt, guruh)]."""
     now, today = D.now_local(), D.today_local()
     taken = {(r["group_id"], r["day"]) for r in await db.fetchall(
         "SELECT DISTINCT group_id, day FROM attendance WHERE day>=? AND day<=?",
@@ -586,8 +587,15 @@ async def no_attendance(db, q):
             t = D.lesson_time_for_day(g["lesson_days"], g["lesson_time"], str(d.isoweekday())) or ""
             if d == today and t and t.zfill(5) > now.strftime("%H:%M"):
                 continue  # dars hali boshlanmagan
-            lines.append(f"• {A.fmt_day(d.isoformat())} {t} {g['name']} · {g['teacher']}")
+            lines.append((d, t, g))
         d -= timedelta(days=1)
+    return lines
+
+
+async def no_attendance(db, q):
+    lines = [f"• {A.fmt_day(d.isoformat())} {t} {g['name']} · {g['teacher']}" for d, t, g in await missed_lessons(db, q)]
+    busy = {s["group_id"] for s in await _active_students(db, q)}
+    live = [g for g in q.groups if g["id"] in busy]
     none = [g["name"] for g in live if not g["lesson_days"]]
     out = [f"Jami: {len(lines)} ta dars", ""] + q.cut(lines) if lines else ["Hamma boshlangan darslarda davomat olingan 👍"]
     if none:
