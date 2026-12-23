@@ -18,6 +18,7 @@ from . import odam as O
 from .config import TZ_OFFSET, REMINDER_HOUR, WEBAPP_URL
 from .importer import parse_file
 from .pdfgen import staff_checkin_pdf
+from .xabar import remind_unread
 from .handlers import (webapp_markup, Role, STAFF, ANYONE, DIRECTOR, prev_months, with_phone, student_pager, group_picker, confirm_kb, money, months_markup, debtors_text,
                        can_access_group, normalize_phone, _teacher_scope)
 
@@ -538,7 +539,7 @@ async def check_trial_today(bot: Bot, db):
 async def scheduler(bot: Bot, db):
     while True:
         for job in (send_month_end_notice, check_attendance_reminders, check_teacher_checkin_reminders,
-                   send_daily_checkin_pdf, check_stale_leads, check_trial_today):
+                   send_daily_checkin_pdf, check_stale_leads, check_trial_today, remind_unread):
             try:
                 await job(bot, db)
             except Exception:
