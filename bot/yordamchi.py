@@ -97,8 +97,8 @@ empty_group = o'quvchisiz guruh, no_location = joylashuvsiz filial, no_face = Fa
 - student: ismi aytilgan bitta o'quvchi haqida har qanday savol. student ga ismini yoz.
 - message: xodimlarga (o'qituvchi/ustoz, admin) bot orqali xabar yuborish, eslatish, yozib qo'yish. Bunday qila olishing \
 so'ralganda ham shu (text=""). Kimga (to): teachers = o'qituvchilar, admins = adminlar, staff = ikkalasi, \
-no_attendance = bugun davomat olmagan ustozlar, no_face = Face ID rasmi yo'q ustozlar. Ismi aytilganlar teacher ga \
-(bir nechtasi vergul bilan), filial yoki guruh ustozlari bo'lsa branch/group. "Hammasiga" = hammasi bo'sh. \
+no_attendance = bugun davomat olmagan ustozlar, no_face = Face ID rasmi yo'q ustozlar. Ismi aytilgan \
+xodimlar, admin bo'lsa ham, teacher ga (bir nechtasi vergul bilan, lavozimsiz: "Guli adminga" -> teacher="Guli", to=admins), filial yoki guruh ustozlari bo'lsa branch/group. "Hammasiga" = hammasi bo'sh. \
 Kimga ekani bu shartlarga tushmasa (masalan "kechikadiganlarga"), unknown tanla. text: direktor aytgan gapning o'zi, \
 xodimga qaratib, xushmuomala va imlosi to'g'ri; o'zingdan sana, vaqt, sabab yoki va'da qo'shma, salomlashish va imzo \
 yozma. Matn aytilmagan bo'lsa text="", lekin no_attendance/no_face uchun mos qisqa eslatma yozsa bo'ladi. \

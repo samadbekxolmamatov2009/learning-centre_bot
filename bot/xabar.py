@@ -42,33 +42,53 @@ def _kb(*rows):
     return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t, callback_data=d)] for t, d in rows])
 
 
+async def _by_name(db, name, to):
+    """Ismi aytilgan bitta xodim. Bir nechtasi mos kelsa, aytilgan lavozimdagisi olinadi."""
+    users = await db.fetchall("SELECT u.tg_id, u.full_name, u.role, t.tg_id IS NOT NULL AS teacher FROM users u "
+                              "LEFT JOIN teachers t ON t.tg_id=u.tg_id ORDER BY u.full_name")
+    admins, teachers = [u for u in users if u["role"] == "admin"], [u for u in users if u["teacher"]]
+    first = admins if to == "admins" else admins + teachers if to == "staff" else teachers
+    found = H.match(first, "full_name", name) if to == "admins" else []
+    if not found:  # aniq mos ism (lavozimi boshqa bo'lsa ham) taxminiy o'xshashdan ustun
+        found = H.match(users, "full_name", name)
+        ids = {u["tg_id"] for u in first}
+        found = [u for u in found if u["tg_id"] in ids] or found
+    if len(found) == 1:
+        return found[0]["tg_id"], found[0]["full_name"]
+    if found:
+        raise H.ReportError(f"\"{name}\" bir nechta xodimga mos keldi: " + ", ".join(u["full_name"] for u in found[:6]) +
+                            ". To'liqroq yozing")
+    who = "adminlar" if to == "admins" else "xodimlar"
+    raise H.ReportError(f"\"{name}\" degan xodim topilmadi. Bazadagi {who}: " +
+                        ", ".join(u["full_name"] for u in (admins if to == "admins" else users)[:40]))
+
+
 async def _recipients(db, raw, me):
     """-> [(tg_id, ism)]. Kimga ekani aniq bo'lmasa ReportError, hech qachon "hammaga" deb taxmin qilinmaydi."""
     to = raw.get("to") if raw.get("to") in AUDIENCE else "teachers"
     names = [x.strip() for x in str(raw.get("teacher") or "").split(",") if x.strip()]
-    branch, group = raw.get("branch") or "", raw.get("group") or ""
+    if names:  # ismi aytilgan bo'lsa, faqat o'shalar
+        found = dict([await _by_name(db, name, to) for name in names])
+        if me in found and len(found) == 1:
+            raise H.ReportError("Bu o'zingiz, xabarni boshqa xodimga yozing")
+        found.pop(me, None)
+        return list(found.items())
+    q = await H.Query({"report": "message", "branch": raw.get("branch"), "group": raw.get("group")}).load(db)
     found = {}
-    for name in names or [""]:
-        q = await H.Query({"report": "message", "branch": branch, "group": group, "teacher": name}).load(db)
+    if to != "admins":
         teachers = await db.fetchall("SELECT u.tg_id, u.full_name, t.ref_photo IS NULL AS no_face FROM teachers t "
                                      "JOIN users u ON u.tg_id=t.tg_id ORDER BY u.full_name")
-        ids = {g["teacher_id"] for g in q.groups if not g["archived"] and q.has(g["id"])}
+        ids = None
         if to == "no_attendance":
             ids = {g["teacher_id"] for _, _, g in await H.missed_lessons(db, q)}
-            teachers = [t for t in teachers if t["tg_id"] in ids]
-        elif q.teacher:  # guruhi bo'lmasa ham o'ziga yoziladi, guruh/filial aytilsa mos kelishi kerak
-            teachers = [t for t in teachers if t["tg_id"] == q.teacher["id"] and
-                        (not (branch or group) or t["tg_id"] in ids)]
         elif q.gids is not None:
-            teachers = [t for t in teachers if t["tg_id"] in ids]
-        if to == "no_face":
-            teachers = [t for t in teachers if t["no_face"]]
-        if to != "admins" or name:
-            found.update({t["tg_id"]: t["full_name"] for t in teachers})
-        if to in ("admins", "staff") and not name:
-            adm = await db.fetchall("SELECT tg_id, full_name, branch_id FROM users WHERE role='admin' ORDER BY full_name")
-            found.update({a["tg_id"]: a["full_name"] for a in adm
-                          if not q.branch or a["branch_id"] in (None, q.branch["id"])})
+            ids = {g["teacher_id"] for g in q.groups if not g["archived"] and q.has(g["id"])}
+        found = {t["tg_id"]: t["full_name"] for t in teachers
+                 if (ids is None or t["tg_id"] in ids) and (to != "no_face" or t["no_face"])}
+    if to in ("admins", "staff"):
+        adm = await db.fetchall("SELECT tg_id, full_name, branch_id FROM users WHERE role='admin' ORDER BY full_name")
+        found.update({a["tg_id"]: a["full_name"] for a in adm
+                      if not q.branch or a["branch_id"] in (None, q.branch["id"])})
     found.pop(me, None)
     return list(found.items())
 
